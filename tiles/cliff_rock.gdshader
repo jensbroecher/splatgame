@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, specular_schlick_ggx;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D tex_rock_albedo : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_rock_normal : hint_normal, filter_linear_mipmap, repeat_enable;
@@ -7,20 +7,25 @@ uniform sampler2D tex_rock_roughness : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_grass : source_color, filter_linear_mipmap, repeat_enable;
 
 uniform float uv_scale = 0.5;
-uniform float normal_depth = 1.3;
+uniform float normal_depth = 1.35;
 uniform float roughness_scale = 1.0;
 uniform vec4 rock_tint : source_color = vec4(0.95, 0.93, 0.90, 1.0);
-uniform float top_blend_height = 0.25;
-uniform float top_blend_strength = 0.45;
+uniform float top_blend_height = 0.28;
+uniform float top_blend_strength = 0.55;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
 varying float v_top_dist;
+varying float v_bot_dist;
+varying vec3 v_top_tint;
 
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	v_top_dist = UV2.x;
+	v_bot_dist = UV2.y;
+	// Optional per-vertex top rim color (defaults to mossy grass green when alpha == 0)
+	v_top_tint = (COLOR.a > 0.05) ? COLOR.rgb : vec3(0.36, 0.56, 0.28);
 }
 
 void fragment() {
@@ -40,7 +45,10 @@ void fragment() {
 	vec4 alb_z = texture(tex_rock_albedo, uv_z);
 	float wall_weight = max(weights.x + weights.z, 0.001);
 	vec3 rock_alb = (alb_x.rgb * weights.x + alb_z.rgb * weights.z) / wall_weight;
-	rock_alb *= rock_tint.rgb;
+
+	// Geological strata & horizontal weathering lines
+	float strata = sin(v_world_pos.y * 9.0 + sin(v_world_pos.x * 1.7 + v_world_pos.z * 1.9) * 1.5) * 0.075;
+	rock_alb *= rock_tint.rgb * (0.95 + strata);
 
 	vec3 norm_x = texture(tex_rock_normal, uv_x).rgb * 2.0 - 1.0;
 	vec3 norm_z = texture(tex_rock_normal, uv_z).rgb * 2.0 - 1.0;
@@ -56,16 +64,27 @@ void fragment() {
 	float rock_rough = (rough_x * weights.x + rough_z * weights.z) / wall_weight;
 	rock_rough *= roughness_scale;
 
-	float moss_factor = 1.0 - smoothstep(0.0, top_blend_height, v_top_dist);
-	moss_factor *= top_blend_strength;
+	// Biome-matched top overhang rim (snow on snowy cliffs, sand on desert cliffs, moss on grass cliffs!)
+	float top_wobble = sin(v_world_pos.x * 3.1 + v_world_pos.z * 2.7) * 0.05;
+	float top_factor = 1.0 - smoothstep(0.0, max(top_blend_height + top_wobble, 0.05), v_top_dist);
+	top_factor *= top_blend_strength;
+
+	// Bottom contact AO & mossy damp base
+	float base_ao = smoothstep(0.0, 0.24, v_bot_dist);
+	float base_moss = (1.0 - base_ao) * 0.30;
 
 	vec2 uv_grass = v_world_pos.xz * 0.12;
-	vec3 grass_col = texture(tex_grass, uv_grass).rgb * vec3(0.85, 0.95, 0.8);
+	vec3 tex_g = texture(tex_grass, uv_grass).rgb;
+	vec3 rim_col = mix(tex_g * vec3(0.85, 0.95, 0.80), v_top_tint * (0.75 + dot(tex_g, vec3(0.33)) * 0.55), 0.72);
+	vec3 base_moss_col = tex_g * vec3(0.75, 0.88, 0.70);
 
-	vec3 final_albedo = mix(rock_alb, grass_col, moss_factor);
+	vec3 final_albedo = mix(rock_alb, rim_col, clamp(top_factor, 0.0, 0.88));
+	final_albedo = mix(final_albedo, base_moss_col, clamp(base_moss * (1.0 - top_factor), 0.0, 0.45));
+	final_albedo *= mix(0.72, 1.0, base_ao);
 
 	ALBEDO = final_albedo;
 	NORMAL = (VIEW_MATRIX * vec4(world_rock_norm, 0.0)).xyz;
-	ROUGHNESS = mix(clamp(rock_rough, 0.4, 0.98), 0.9, moss_factor);
+	ROUGHNESS = mix(clamp(rock_rough, 0.42, 0.96), 0.84, top_factor);
+	SPECULAR = 0.25;
 	METALLIC = 0.0;
 }

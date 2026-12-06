@@ -1,34 +1,135 @@
 @tool
 extends GridMap
 
-## Paintable RPG-Maker-style ground. Select this node, then paint from the
-## GridMap palette in the 3D viewport. Solid tiles blend at edges; mix tiles
-## (diagonals / corners) stamp a two-material split inside the cell.
-## Hills and valleys: select this node and use Raise / Lower (inspector or
-## on-screen buttons). Paint and erase always apply on that height.
+## Complete 3D Diorama Ground Placement System (v5).
+## - 15 auto-blending ground biomes, recessed animated water/streams/lily ponds,
+##   seamless radius-1.0 path accents, multi-biome & auto-matching slopes,
+##   +0.5m half-terraces, stone & wood stairs, elevated/water bridges, docks,
+##   stone walls, wooden fences, and sculpted cliffs & waterfalls.
+## - External MeshLibrary caching (res://tiles/ground_mesh_library.res) so scenes stay small.
+## - Native two-way sync with GridMapEditor floor (Q/E), Undo/Redo safe, plus
+##   Auto-Smooth & Align pass and API hooks for the Ground Tools editor plugin.
 
+const LIBRARY_VERSION := 6
+const LIBRARY_CACHE_PATH := "res://tiles/ground_mesh_library.res"
+
+# Group 1: Ground Biomes (0..14)
 const TERRAIN_GRASS := 0
-const TERRAIN_FOREST := 1
-const TERRAIN_COBBLE := 2
+const TERRAIN_MEADOW := 1
+const TERRAIN_FOREST := 2
+const TERRAIN_DIRT := 3
+const TERRAIN_COBBLE := 4
+const TERRAIN_FLAGSTONE := 5
+const TERRAIN_BRICK := 6
+const TERRAIN_SAND := 7
+const TERRAIN_GRAVEL := 8
+const TERRAIN_MUD := 9
+const TERRAIN_DARK_MOSS := 10
+const TERRAIN_FARMLAND := 11
+const TERRAIN_AUTUMN := 12
+const TERRAIN_RED_CLAY := 13
+const TERRAIN_SNOW := 14
+
+# Group 2: Water & Waterways (15..18)
+const TERRAIN_SHALLOW_WATER := 15
+const TERRAIN_DEEP_WATER := 16
+const TERRAIN_LILY_POND := 17
+const TILE_STREAM_CHANNEL := 18
+
+# Group 3: Seamless 45° & Radius-1.0 Corner Path Accents (19..24)
+const TILE_COBBLE_DIAG := 19
+const TILE_COBBLE_CORNER := 20
+const TILE_DIRT_DIAG := 21
+const TILE_DIRT_CORNER := 22
+const TILE_SAND_DIAG := 23
+const TILE_SAND_CORNER := 24
+
+# Group 4: Walkable Slopes & Half-Terraces (25..35)
+const TILE_GRASS_SLOPE := 25
+const TILE_FOREST_SLOPE := 26
+const TILE_DIRT_SLOPE := 27
+const TILE_COBBLE_SLOPE := 28
+const TILE_SAND_SLOPE := 29
+const TILE_SNOW_SLOPE := 30
+const TILE_ROCKY_RAMP := 31
+const TILE_SLOPE_OUTER := 32
+const TILE_SLOPE_INNER := 33
+const TILE_HALF_TERRACE := 34
+const TILE_HALF_SLOPE := 35
+
+# Group 5: Stairs, Bridges, Docks & Walls (36..43)
+const TILE_STONE_STAIRS := 36
+const TILE_WOOD_STAIRS := 37
+const TILE_WOOD_BRIDGE := 38
+const TILE_STONE_BRIDGE := 39
+const TILE_WOOD_DOCK := 40
+const TILE_STONE_WALL := 41
+const TILE_STONE_WALL_CORNER := 42
+const TILE_WOOD_FENCE := 43
+
+# Group 6: Sculpted 3D Cliffs & Waterfalls (44..47)
+const TILE_CLIFF_STRAIGHT := 44
+const TILE_CLIFF_CURVED_OUTER := 45
+const TILE_CLIFF_CURVED_INNER := 46
+const TILE_CLIFF_WATERFALL := 47
+
 const NAMES := [
+	# Group 1: Ground Biomes (0..14)
 	"Grass",
-	"Forest",
+	"Flower Meadow",
+	"Forest Floor",
+	"Dirt Path",
 	"Cobblestone",
-	"Cobble/Grass /",
-	"Cobble/Grass \\",
-	"Forest/Grass /",
-	"Forest/Grass \\",
-	"Cobble/Forest /",
-	"Cobble/Forest \\",
-	"Cobble corner NE",
-	"Cobble corner SE",
-	"Cobble corner SW",
-	"Cobble corner NW",
-	"Forest corner NE",
-	"Forest corner SE",
-	"Forest corner SW",
-	"Forest corner NW",
+	"Flagstone Plaza",
+	"Brick / Tile Floor",
+	"Sand / Beach",
+	"Gravel / Rock",
+	"Mud / Swamp",
+	"Dark Moss / Bog",
+	"Tilled Farmland",
+	"Autumn Leaves",
+	"Red Clay / Canyon",
+	"Snow / Ice",
+	# Group 2: Water & Waterways (15..18)
+	"Shallow Water",
+	"Deep Water",
+	"Water Lily Pond",
+	"River / Stream Channel",
+	# Group 3: Seamless Path Accents (19..24)
+	"Cobble / Grass Diagonal",
+	"Cobble / Grass Corner",
+	"Dirt / Grass Diagonal",
+	"Dirt / Grass Corner",
+	"Sand / Grass Diagonal",
+	"Sand / Grass Corner",
+	# Group 4: Walkable Slopes & Half-Terraces (25..35)
+	"Grass Slope (+1m)",
+	"Forest Slope (+1m)",
+	"Dirt Slope (+1m)",
+	"Cobble Slope (+1m)",
+	"Sand Slope (+1m)",
+	"Snow Slope (+1m)",
+	"Steep Rocky Ramp (+1m)",
+	"Slope Outer Corner (Auto)",
+	"Slope Inner Corner (Auto)",
+	"Half-Step Terrace (+0.5m)",
+	"Half-Step Slope (+0.5m)",
+	# Group 5: Stairs, Bridges, Docks & Walls (36..43)
+	"Stone Stairs (+1m)",
+	"Wooden Stairs (+1m)",
+	"Wooden Bridge",
+	"Stone Bridge",
+	"Wooden Dock / Pier",
+	"Stone Wall / Curb",
+	"Stone Wall Corner",
+	"Wooden Fence / Palisade",
+	# Group 6: Sculpted Cliffs & Waterfalls (44..47)
+	"Cliff Wall (+1m)",
+	"Cliff Curved Outer (+1m)",
+	"Cliff Curved Inner (+1m)",
+	"Waterfall Cliff (+1m)",
 ]
+
 const TEX_PATHS := [
 	"res://tiles/textures/grass.jpg",
 	"res://tiles/textures/forest.jpg",
@@ -39,15 +140,20 @@ const CLIFF_SHADER_PATH := "res://tiles/cliff_rock.gdshader"
 const ROCK_TEX_PATH := "res://tiles/textures/rock_cliff.jpg"
 const ROCK_NORM_PATH := "res://tiles/textures/rock_cliff_normal.png"
 const ROCK_ROUGH_PATH := "res://tiles/textures/rock_cliff_roughness.png"
+
 const CELL := 2.0
+const WATER_SURFACE_Y := -0.18
 const EMPTY_ID := 255
+
+# Non-uniform stops for flat ground tiles: dense near bevel borders, lean in center (10x10 quads)
+const FLAT_STOPS := [0.0, 0.04, 0.08, 0.14, 0.24, 0.50, 0.76, 0.86, 0.92, 0.96, 1.0]
 
 @export var texture_world_size: float = 12.0:
 	set(value):
 		texture_world_size = maxf(value, 0.5)
 		_apply_material_params()
 
-@export_range(0.02, 0.45, 0.01) var blend_width: float = 0.1:
+@export_range(0.02, 0.45, 0.01) var blend_width: float = 0.14:
 	set(value):
 		blend_width = value
 		_apply_material_params()
@@ -56,36 +162,51 @@ const EMPTY_ID := 255
 	set(value):
 		bevel_radius = value
 		_apply_material_params()
-		if not get_used_cells().is_empty():
-			_rebuild_cliffs(_surface_cells(get_used_cells()))
+		if is_inside_tree() and not get_used_cells().is_empty():
+			_rebuild_id_map()
 
 @export var cliff_uv_scale: float = 0.5:
 	set(value):
 		cliff_uv_scale = value
 		_apply_material_params()
 
+@export var collision_base: float = -2.0:
+	set(value):
+		collision_base = value
+		if is_inside_tree() and not get_used_cells().is_empty():
+			_rebuild_id_map()
+
+@export var single_surface_column: bool = true
+
+@export_range(-8, 8, 1, "suffix:m") var paint_floor: int = 0:
+	set(value):
+		var clamped := clampi(value, -8, 8)
+		if paint_floor == clamped:
+			return
+		paint_floor = clamped
+		_sync_editor_floor_spinbox()
+		paint_floor_changed.emit(paint_floor)
+
 @export var fill_default_layout: bool = false:
 	set(value):
 		if value:
 			_paint_default_layout()
 
-@export var collision_base: float = -2.0
+@export_tool_button("Raise Floor (+1 m)") var raise_floor_action = _raise_floor
+@export_tool_button("Lower Floor (-1 m)") var lower_floor_action = _lower_floor
+@export_tool_button("Reset to Ground (0 m)") var reset_floor_action = _reset_floor
+@export_tool_button("Auto-Smooth & Align Edges") var auto_smooth_action = auto_smooth_edges
+@export_tool_button("Rebuild Tile Library") var rebuild_lib_action = force_rebuild_library
 
-@export_range(-8, 8, 1, "suffix:m") var paint_floor: int = 0:
-	set(value):
-		paint_floor = clampi(value, -8, 8)
-		_update_height_hud()
-
-@export_tool_button("Raise hill (+1 m)") var raise_floor_action = _raise_floor
-@export_tool_button("Lower valley (-1 m)") var lower_floor_action = _lower_floor
+signal paint_floor_changed(new_floor: int)
 
 var _material: ShaderMaterial
 var _id_tex: ImageTexture
 var _last_hash := 0
-var _cliff_material: Material
-var _layer_items: Dictionary = {}
-var _height_hud: Control
-var _height_label: Label
+var _cliff_material: ShaderMaterial
+var _known_cells: Dictionary = {}
+var _poll_accum := 0.0
+var _cached_floor_spinbox: SpinBox = null
 
 func _enter_tree() -> void:
 	cell_size = Vector3(CELL, 1.0, CELL)
@@ -94,24 +215,22 @@ func _enter_tree() -> void:
 	cell_center_z = true
 	collision_layer = 0
 	collision_mask = 0
+
+	_check_and_migrate_if_needed()
 	_ensure_library()
-	_flatten_orientations()
+	_normalize_orientations()
+	_snapshot_cells()
 	_rebuild_id_map()
+
 	if Engine.is_editor_hint():
 		set_process(true)
-		_ensure_height_hud()
+		_sync_editor_floor_spinbox()
 	if get_used_cells().is_empty():
 		_paint_default_layout()
-	_snapshot_layer()
 
 func _ready() -> void:
+	_ensure_library()
 	_rebuild_id_map()
-
-func _exit_tree() -> void:
-	if _height_hud != null and is_instance_valid(_height_hud):
-		_height_hud.queue_free()
-		_height_hud = null
-		_height_label = null
 
 func _raise_floor() -> void:
 	paint_floor += 1
@@ -119,159 +238,1085 @@ func _raise_floor() -> void:
 func _lower_floor() -> void:
 	paint_floor -= 1
 
-func _process(_delta: float) -> void:
+func _reset_floor() -> void:
+	paint_floor = 0
+
+func force_rebuild_library() -> void:
+	_material = _make_material()
+	var lib := _build_fresh_library()
+	if Engine.is_editor_hint():
+		_save_library_cache(lib)
+	mesh_library = lib
+	_rebuild_id_map()
+
+func _process(delta: float) -> void:
 	if not Engine.is_editor_hint():
 		return
-	_flatten_orientations()
-	_redirect_paints_to_floor()
-	_update_height_hud()
-	var h := _cells_hash()
-	if h != _last_hash:
-		_rebuild_id_map()
-
-func _snapshot_layer() -> void:
-	_layer_items.clear()
-	for cell in get_used_cells():
-		_layer_items[cell] = get_cell_item(cell)
-
-func _redirect_paints_to_floor() -> void:
-	if paint_floor == 0:
-		_snapshot_layer()
+	_poll_accum += delta
+	if _poll_accum < 0.08:
 		return
-	var current: Dictionary = {}
-	for cell in get_used_cells():
-		current[cell] = get_cell_item(cell)
-	# Erase on the editor's default floor (0) means erase at paint_floor.
-	for old_cell in _layer_items.keys():
-		if old_cell.y != 0:
-			continue
-		if current.has(old_cell):
-			continue
-		set_cell_item(old_cell, int(_layer_items[old_cell]), 0)
-		set_cell_item(Vector3i(old_cell.x, paint_floor, old_cell.z), INVALID_CELL_ITEM)
-	# New or changed cells at y=0 are stamps for paint_floor.
-	for cell in current.keys():
-		if cell.y != 0:
-			continue
-		var item: int = current[cell]
-		var old: int = int(_layer_items.get(cell, INVALID_CELL_ITEM))
-		if item == old:
-			continue
-		set_cell_item(Vector3i(cell.x, paint_floor, cell.z), item, 0)
-		if old == INVALID_CELL_ITEM:
-			set_cell_item(cell, INVALID_CELL_ITEM)
-		else:
-			set_cell_item(cell, old, 0)
-	_snapshot_layer()
+	_poll_accum = 0.0
 
-func _is_selected_in_editor() -> bool:
-	if not Engine.has_singleton("EditorInterface"):
-		return false
-	var editor := Engine.get_singleton("EditorInterface")
-	if editor == null or not editor.has_method("get_selection"):
-		return false
-	var selection: Object = editor.call("get_selection")
-	if selection == null or not selection.has_method("get_selected_nodes"):
-		return false
-	var nodes: Array = selection.call("get_selected_nodes")
-	return nodes.has(self)
-
-func _ensure_height_hud() -> void:
-	if _height_hud != null and is_instance_valid(_height_hud):
-		return
-	if not Engine.has_singleton("EditorInterface"):
-		return
-	var editor := Engine.get_singleton("EditorInterface")
-	if editor == null or not editor.has_method("get_editor_viewport_3d"):
-		return
-	var viewport: Node = editor.call("get_editor_viewport_3d", 0)
-	if viewport == null:
-		return
-	_height_hud = HBoxContainer.new()
-	_height_hud.name = "_GdgsHeightHud"
-	_height_hud.offset_left = 16.0
-	_height_hud.offset_top = 16.0
-	_height_hud.add_theme_constant_override("separation", 12)
-	var down := Button.new()
-	down.text = "  Valley -1m  "
-	down.custom_minimum_size = Vector2(180, 64)
-	down.pressed.connect(_lower_floor)
-	var up := Button.new()
-	up.text = "  Hill +1m  "
-	up.custom_minimum_size = Vector2(180, 64)
-	up.pressed.connect(_raise_floor)
-	_height_label = Label.new()
-	_height_label.custom_minimum_size = Vector2(200, 64)
-	_height_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_height_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_height_hud.add_child(down)
-	_height_hud.add_child(_height_label)
-	_height_hud.add_child(up)
-	viewport.add_child(_height_hud)
-	_update_height_hud()
-
-func _update_height_hud() -> void:
-	if _height_hud != null and is_instance_valid(_height_hud):
-		_height_hud.visible = Engine.is_editor_hint() and _is_selected_in_editor()
-	if _height_label != null and is_instance_valid(_height_label):
-		var tag := "ground"
-		if paint_floor > 0:
-			tag = "hill"
-		elif paint_floor < 0:
-			tag = "valley"
-		_height_label.text = "Height %d m (%s)" % [paint_floor, tag]
-
-func _flatten_orientations() -> void:
-	# Mix tiles are world-projected in the shader. A rotated GridMap item
-	# stands the collision box on its side (invisible wall, then a ledge).
-	for cell in get_used_cells():
-		if get_cell_item_orientation(cell) != 0:
-			set_cell_item(cell, get_cell_item(cell), 0)
-
-func _ensure_library() -> void:
-	var needs_rebuild := false
+	_check_and_migrate_if_needed()
 	if (
 		mesh_library == null
 		or _material == null
 		or mesh_library.get_item_list().size() != NAMES.size()
+		or int(mesh_library.get_meta("lib_version", 0)) != LIBRARY_VERSION
 	):
-		needs_rebuild = true
+		_ensure_library()
+		_rebuild_id_map()
+		_snapshot_cells()
+
+	_poll_editor_floor_spinbox()
+
+	var h := _cells_hash()
+	if h != _last_hash:
+		_normalize_orientations()
+		if single_surface_column:
+			_cleanup_newly_stacked_columns()
+		_snapshot_cells()
+		_rebuild_id_map()
+
+# --- Classification Helpers ---
+
+static func is_water_tile(id: int) -> bool:
+	return id == TERRAIN_SHALLOW_WATER or id == TERRAIN_DEEP_WATER or id == TERRAIN_LILY_POND
+
+static func is_bridge_or_dock(id: int) -> bool:
+	return id == TILE_WOOD_BRIDGE or id == TILE_STONE_BRIDGE or id == TILE_WOOD_DOCK
+
+static func is_flat_bevelable(id: int) -> bool:
+	return (
+		(id >= 0 and id <= 14)
+		or (id >= 19 and id <= 24)
+		or (id >= TILE_STONE_WALL and id <= TILE_WOOD_FENCE)
+	)
+
+static func is_heightfield_slope_or_cliff(id: int) -> bool:
+	return (
+		(id >= TILE_GRASS_SLOPE and id <= TILE_WOOD_STAIRS)
+		or (id >= TILE_CLIFF_STRAIGHT and id <= TILE_CLIFF_WATERFALL)
+	)
+
+static func is_straight_directional_slope(id: int) -> bool:
+	return (
+		(id >= TILE_GRASS_SLOPE and id <= TILE_ROCKY_RAMP)
+		or id == TILE_HALF_SLOPE
+		or id == TILE_STONE_STAIRS
+		or id == TILE_WOOD_STAIRS
+		or id == TILE_CLIFF_STRAIGHT
+		or id == TILE_CLIFF_WATERFALL
+	)
+
+# --- Orientation & Rotation Helpers (0, 90, 180, 270 deg around Y) ---
+
+func _basis_for_rot(rot: int) -> Basis:
+	match rot & 3:
+		1:
+			return Basis(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0))
+		2:
+			return Basis(Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, -1))
+		3:
+			return Basis(Vector3(0, 0, -1), Vector3(0, 1, 0), Vector3(1, 0, 0))
+		_:
+			return Basis.IDENTITY
+
+func _ortho_for_rot(rot: int) -> int:
+	return get_orthogonal_index_from_basis(_basis_for_rot(rot))
+
+func _rot_from_basis(b: Basis) -> int:
+	var v := Vector2(b.x.x, b.x.z)
+	if v.length_squared() < 0.25:
+		v = Vector2(b.z.x, b.z.z)
+	if absf(v.x) >= absf(v.y):
+		return 0 if v.x >= 0.0 else 2
 	else:
-		var m := mesh_library.get_item_mesh(0) as PlaneMesh
-		if m == null or m.subdivide_width < 16:
-			needs_rebuild = true
-	if not needs_rebuild:
+		return 1 if v.y >= 0.0 else 3
+
+func _get_cell_rot(cell: Vector3i) -> int:
+	var ori := get_cell_item_orientation(cell)
+	if ori <= 0:
+		return 0
+	return _rot_from_basis(get_basis_with_orthogonal_index(ori))
+
+func _unrotate_uv(local: Vector2, rot: int) -> Vector2:
+	match rot & 3:
+		1:
+			return Vector2(local.y, 1.0 - local.x)
+		2:
+			return Vector2(1.0 - local.x, 1.0 - local.y)
+		3:
+			return Vector2(1.0 - local.y, local.x)
+		_:
+			return local
+
+func _normalize_orientations() -> void:
+	for cell in get_used_cells():
+		var ori := get_cell_item_orientation(cell)
+		if ori == 0:
+			continue
+		var b := get_basis_with_orthogonal_index(ori)
+		var rot := _rot_from_basis(b)
+		var target_ori := _ortho_for_rot(rot)
+		if ori != target_ori:
+			set_cell_item(cell, get_cell_item(cell), target_ori)
+
+# --- Automatic Migration from Older Library Versions ---
+
+func _check_and_migrate_if_needed() -> void:
+	if mesh_library == null:
 		return
+	var ver := int(mesh_library.get_meta("lib_version", 0))
+	var count := mesh_library.get_item_list().size()
+	if ver == LIBRARY_VERSION and count == NAMES.size():
+		return
+	if count == 17 and ver < 4:
+		_migrate_v1_to_v5()
+	elif ver == 4 or count == 40:
+		_migrate_v4_to_v5()
+
+func _migrate_v4_to_v5() -> void:
+	const MAP := {
+		0: TERRAIN_GRASS,
+		1: TERRAIN_FOREST,
+		2: TERRAIN_COBBLE,
+		3: TERRAIN_DIRT,
+		4: TERRAIN_MEADOW,
+		5: TERRAIN_SAND,
+		6: TERRAIN_GRAVEL,
+		7: TERRAIN_MUD,
+		8: TERRAIN_SHALLOW_WATER,
+		9: TERRAIN_DEEP_WATER,
+		10: TILE_COBBLE_DIAG,
+		11: TILE_COBBLE_CORNER,
+		12: TERRAIN_COBBLE,
+		13: TILE_DIRT_DIAG,
+		14: TILE_DIRT_CORNER,
+		15: TERRAIN_DIRT,
+		16: TERRAIN_FOREST,
+		17: TERRAIN_FOREST,
+		18: TERRAIN_FOREST,
+		19: TILE_SAND_DIAG,
+		20: TILE_SAND_CORNER,
+		21: TERRAIN_SHALLOW_WATER,
+		22: TERRAIN_SHALLOW_WATER,
+		23: TERRAIN_SHALLOW_WATER,
+		24: TERRAIN_SHALLOW_WATER,
+		25: TERRAIN_SHALLOW_WATER,
+		26: TILE_WOOD_BRIDGE,
+		27: TILE_GRASS_SLOPE,
+		28: TILE_DIRT_SLOPE,
+		29: TILE_COBBLE_SLOPE,
+		30: TILE_STONE_STAIRS,
+		31: TILE_SLOPE_OUTER,
+		32: TILE_SLOPE_INNER,
+		33: TILE_ROCKY_RAMP,
+		34: TILE_CLIFF_STRAIGHT,
+		35: TILE_CLIFF_CURVED_OUTER,
+		36: TILE_CLIFF_CURVED_INNER,
+		37: TILE_CLIFF_STRAIGHT,
+		38: TILE_CLIFF_STRAIGHT,
+		39: TILE_CLIFF_WATERFALL,
+	}
+	for cell in get_used_cells():
+		var old_id := get_cell_item(cell)
+		var ori := get_cell_item_orientation(cell)
+		var new_id: int = MAP.get(old_id, TERRAIN_GRASS)
+		if new_id != old_id:
+			set_cell_item(cell, new_id, ori)
+
+func _migrate_v1_to_v5() -> void:
+	for cell in get_used_cells():
+		var old_id := get_cell_item(cell)
+		var new_id := TERRAIN_GRASS
+		var rot := _get_cell_rot(cell)
+		match old_id:
+			0: new_id = TERRAIN_GRASS
+			1: new_id = TERRAIN_FOREST
+			2: new_id = TERRAIN_COBBLE
+			3, 7:
+				new_id = TILE_COBBLE_DIAG
+				rot = 0
+			4, 8:
+				new_id = TILE_COBBLE_DIAG
+				rot = 1
+			5, 6, 13, 14, 15, 16:
+				new_id = TERRAIN_FOREST
+			9:
+				new_id = TILE_COBBLE_CORNER
+				rot = 0
+			10:
+				new_id = TILE_COBBLE_CORNER
+				rot = 1
+			11:
+				new_id = TILE_COBBLE_CORNER
+				rot = 2
+			12:
+				new_id = TILE_COBBLE_CORNER
+				rot = 3
+		set_cell_item(cell, new_id, _ortho_for_rot(rot))
+
+# --- Native Two-Way GridMap Floor Sync & Column Management ---
+
+func _find_editor_floor_spinbox() -> SpinBox:
+	if _cached_floor_spinbox != null and is_instance_valid(_cached_floor_spinbox):
+		return _cached_floor_spinbox
+	if not Engine.is_editor_hint() or not Engine.has_singleton("EditorInterface"):
+		return null
+	var editor := Engine.get_singleton("EditorInterface")
+	if editor == null or not editor.has_method("get_base_control"):
+		return null
+	var base: Node = editor.call("get_base_control")
+	if base == null:
+		return null
+	var gm_editors := base.find_children("*", "GridMapEditor", true, false)
+	for gme in gm_editors:
+		var spinboxes := gme.find_children("*", "SpinBox", true, false)
+		for sb in spinboxes:
+			if sb is SpinBox:
+				var s := sb as SpinBox
+				if s.min_value <= -8 and s.max_value >= 8 and s.step == 1.0:
+					_cached_floor_spinbox = s
+					return s
+	return null
+
+func _sync_editor_floor_spinbox() -> void:
+	set_meta("_editor_floor_", Vector3(0, paint_floor, 0))
+	var s := _find_editor_floor_spinbox()
+	if s != null and int(round(s.value)) != paint_floor:
+		s.value = paint_floor
+
+func _poll_editor_floor_spinbox() -> void:
+	var s := _find_editor_floor_spinbox()
+	if s == null:
+		return
+	var sb_val := clampi(int(round(s.value)), -8, 8)
+	if sb_val != paint_floor:
+		paint_floor = sb_val
+
+func _snapshot_cells() -> void:
+	_known_cells.clear()
+	for cell in get_used_cells():
+		_known_cells[cell] = Vector2i(get_cell_item(cell), get_cell_item_orientation(cell))
+
+func _cleanup_newly_stacked_columns() -> void:
+	# Build per-(x,z) column map in O(N) instead of O(N^2).
+	var cols: Dictionary = {}
+	var newly_added: Array[Vector3i] = []
+	for cell in get_used_cells():
+		var val := Vector2i(get_cell_item(cell), get_cell_item_orientation(cell))
+		var key := Vector2i(cell.x, cell.z)
+		if not cols.has(key):
+			cols[key] = []
+		(cols[key] as Array).append(cell)
+		if not _known_cells.has(cell) or _known_cells[cell] != val:
+			newly_added.append(cell)
+
+	for cell in newly_added:
+		var key := Vector2i(cell.x, cell.z)
+		var col_cells: Array = cols.get(key, [])
+		if col_cells.size() <= 1:
+			continue
+		var new_id := get_cell_item(cell)
+		for other in col_cells:
+			if other == cell:
+				continue
+			var other_id := get_cell_item(other)
+			# Allow Bridge or Dock to stack cleanly ABOVE a lower water/ground cell!
+			if is_bridge_or_dock(new_id) and cell.y > other.y:
+				continue
+			if is_bridge_or_dock(other_id) and other.y > cell.y:
+				continue
+			set_cell_item(other, INVALID_CELL_ITEM)
+
+# --- Smart Auto-Smooth & Align Pass + Public Plugin API ---
+
+func auto_smooth_edges() -> int:
+	## Aligns directional slopes, stairs, slope corners, and sculpted cliffs to
+	## match neighboring elevations, fixes tilted orientations, and cleans stale stacks.
+	_normalize_orientations()
+	var cells := get_used_cells()
+	var top := _surface_cells(cells)
+	var changes := 0
+
+	# Clean any invalid stacked cells (preserving bridges/docks above water/ground)
+	if single_surface_column:
+		var cols: Dictionary = {}
+		for c in cells:
+			var k := Vector2i(c.x, c.z)
+			if not cols.has(k):
+				cols[k] = []
+			(cols[k] as Array).append(c)
+		for k in cols.keys():
+			var arr: Array = cols[k]
+			if arr.size() <= 1:
+				continue
+			arr.sort_custom(func(a: Vector3i, b: Vector3i) -> bool: return a.y > b.y)
+			var highest: Vector3i = arr[0]
+			var hi_id := get_cell_item(highest)
+			for idx in range(1, arr.size()):
+				var low: Vector3i = arr[idx]
+				if is_bridge_or_dock(hi_id) and idx == 1:
+					continue
+				set_cell_item(low, INVALID_CELL_ITEM)
+				changes += 1
+
+	top = _surface_cells(get_used_cells())
+	for key in top.keys():
+		var xz: Vector2i = key
+		var cell: Vector3i = top[xz]
+		var id := get_cell_item(cell)
+		var cur_rot := _get_cell_rot(cell)
+
+		var h_n := _neighbor_effective_top(top, xz + Vector2i(0, -1), cell.y)
+		var h_e := _neighbor_effective_top(top, xz + Vector2i(1, 0), cell.y)
+		var h_s := _neighbor_effective_top(top, xz + Vector2i(0, 1), cell.y)
+		var h_w := _neighbor_effective_top(top, xz + Vector2i(-1, 0), cell.y)
+		var threshold := 0.35 if id == TILE_HALF_SLOPE else 0.65
+
+		if is_straight_directional_slope(id):
+			var high_dirs: Array[int] = []
+			if h_n - float(cell.y) >= threshold: high_dirs.append(0)
+			if h_e - float(cell.y) >= threshold: high_dirs.append(1)
+			if h_s - float(cell.y) >= threshold: high_dirs.append(2)
+			if h_w - float(cell.y) >= threshold: high_dirs.append(3)
+			if high_dirs.size() == 1 and high_dirs[0] != cur_rot:
+				set_cell_item(cell, id, _ortho_for_rot(high_dirs[0]))
+				changes += 1
+		elif id == TILE_SLOPE_INNER or id == TILE_CLIFF_CURVED_INNER:
+			# Inner corner: high on TWO adjacent edges (N+W=0, N+E=1, S+E=2, S+W=3)
+			var hn := (h_n - float(cell.y) >= 0.65)
+			var he := (h_e - float(cell.y) >= 0.65)
+			var hs := (h_s - float(cell.y) >= 0.65)
+			var hw := (h_w - float(cell.y) >= 0.65)
+			var want := -1
+			if hn and hw and not hs and not he: want = 0
+			elif hn and he and not hs and not hw: want = 1
+			elif hs and he and not hn and not hw: want = 2
+			elif hs and hw and not hn and not he: want = 3
+			if want >= 0 and want != cur_rot:
+				set_cell_item(cell, id, _ortho_for_rot(want))
+				changes += 1
+		elif id == TILE_SLOPE_OUTER or id == TILE_CLIFF_CURVED_OUTER:
+			# Outer corner: high diagonal corner (NW=0, NE=1, SE=2, SW=3)
+			var h_nw := _neighbor_effective_top(top, xz + Vector2i(-1, -1), cell.y)
+			var h_ne := _neighbor_effective_top(top, xz + Vector2i(1, -1), cell.y)
+			var h_se := _neighbor_effective_top(top, xz + Vector2i(1, 1), cell.y)
+			var h_sw := _neighbor_effective_top(top, xz + Vector2i(-1, 1), cell.y)
+			var diags: Array[int] = []
+			if h_nw - float(cell.y) >= 0.65: diags.append(0)
+			if h_ne - float(cell.y) >= 0.65: diags.append(1)
+			if h_se - float(cell.y) >= 0.65: diags.append(2)
+			if h_sw - float(cell.y) >= 0.65: diags.append(3)
+			if diags.size() == 1 and diags[0] != cur_rot:
+				set_cell_item(cell, id, _ortho_for_rot(diags[0]))
+				changes += 1
+
+	_snapshot_cells()
+	_rebuild_id_map()
+	return changes
+
+func _neighbor_effective_top(top: Dictionary, xz: Vector2i, fallback_y: int) -> float:
+	if not top.has(xz):
+		return float(fallback_y) - 2.0
+	var c: Vector3i = top[xz]
+	var id := get_cell_item(c)
+	var base_y := float(c.y)
+	if id == TILE_HALF_TERRACE:
+		return base_y + 0.5
+	return base_y
+
+func get_surface_cell_at_xz(xz: Vector2i) -> Vector3i:
+	var best := Vector3i(xz.x, -999, xz.y)
+	for cell in get_used_cells():
+		if cell.x == xz.x and cell.z == xz.y and cell.y > best.y:
+			best = cell
+	return best
+
+func world_to_surface_cell(world_pos: Vector3) -> Dictionary:
+	var local_pos := to_local(world_pos)
+	var cell_guess := local_to_map(local_pos)
+	var top_cell := get_surface_cell_at_xz(Vector2i(cell_guess.x, cell_guess.z))
+	if top_cell.y == -999:
+		return {"found": false, "cell": Vector3i(cell_guess.x, paint_floor, cell_guess.z), "item": INVALID_CELL_ITEM, "ori": 0}
+	return {
+		"found": true,
+		"cell": top_cell,
+		"item": get_cell_item(top_cell),
+		"ori": get_cell_item_orientation(top_cell),
+	}
+
+func force_refresh() -> void:
+	_snapshot_cells()
+	_rebuild_id_map()
+
+# --- Mathematical Height & Surface Profiles ---
+
+func _slope_s(t: float) -> float:
+	var c := clampf(t, 0.0, 1.0)
+	var sm := c * c * (3.0 - 2.0 * c)
+	return lerpf(c, sm, 0.62)
+
+func _cliff_profile(t: float) -> float:
+	var c := clampf((t - 0.24) / 0.48, 0.0, 1.0)
+	return c * c * (3.0 - 2.0 * c)
+
+func _stream_channel_offset(u: float) -> float:
+	# Smooth carved riverbed centered at u=0.5: -0.18m inside [0.24..0.76], 0.0m outside [0.08..0.92]
+	var dist := absf(u - 0.5)
+	var bank := smoothstep(0.24, 0.42, dist)
+	return lerpf(WATER_SURFACE_Y, 0.0, bank)
+
+func _mesh_height_uv(id: int, u: float, v: float) -> float:
+	# u in [0, 1] (West -> East), v in [0, 1] (North -> South)
+	# Default rot=0 has high side (+1m) at North (v=0) and low side (0m) at South (v=1).
+	match id:
+		TERRAIN_SHALLOW_WATER, TERRAIN_DEEP_WATER, TERRAIN_LILY_POND:
+			return WATER_SURFACE_Y
+		TILE_STREAM_CHANNEL:
+			return _stream_channel_offset(u)
+		TILE_GRASS_SLOPE, TILE_FOREST_SLOPE, TILE_DIRT_SLOPE, TILE_COBBLE_SLOPE, TILE_SAND_SLOPE, TILE_SNOW_SLOPE:
+			return _slope_s(1.0 - v)
+		TILE_ROCKY_RAMP:
+			var t := clampf(1.0 - v, 0.0, 1.0)
+			# Natural mountain trail incline with subtle stepped stone ledges
+			var base := _slope_s(t)
+			var ledge := sin(t * PI * 8.0) * 0.018 * sin(t * PI)
+			return clampf(base + ledge, 0.0, 1.0)
+		TILE_SLOPE_OUTER:
+			return _slope_s(1.0 - u) * _slope_s(1.0 - v)
+		TILE_SLOPE_INNER:
+			return 1.0 - (1.0 - _slope_s(1.0 - u)) * (1.0 - _slope_s(1.0 - v))
+		TILE_HALF_TERRACE:
+			return 0.5
+		TILE_HALF_SLOPE:
+			return _slope_s(1.0 - v) * 0.5
+		TILE_STONE_STAIRS, TILE_WOOD_STAIRS:
+			return clampf(1.0 - v, 0.0, 1.0)
+		TILE_WOOD_BRIDGE:
+			return 0.02 + sin(clampf(v, 0.0, 1.0) * PI) * 0.18
+		TILE_STONE_BRIDGE:
+			return 0.02 + sin(clampf(v, 0.0, 1.0) * PI) * 0.22
+		TILE_WOOD_DOCK:
+			return 0.06
+		TILE_CLIFF_STRAIGHT:
+			var base_c := _cliff_profile(1.0 - v)
+			var edge_fade := sin(u * PI)
+			var crag := sin(u * PI * 3.0 + v * 5.0) * 0.035 * edge_fade * (1.0 - absf(base_c * 2.0 - 1.0))
+			return clampf(base_c + crag, 0.0, 1.0)
+		TILE_CLIFF_CURVED_OUTER:
+			var d := sqrt(u * u + v * v)
+			return _cliff_profile(1.0 - d)
+		TILE_CLIFF_CURVED_INNER:
+			var d := sqrt((1.0 - u) * (1.0 - u) + (1.0 - v) * (1.0 - v))
+			return _cliff_profile(d)
+		TILE_CLIFF_WATERFALL:
+			var base_c := _cliff_profile(1.0 - v)
+			# Carve recessed stream channel at top, face, and bottom to connect seamlessly with Stream Channel & Water!
+			var ch := _stream_channel_offset(u)
+			# Full -0.18m water recession on flat top/bottom; slightly softer carve on vertical face
+			var flat_factor := 1.0 - 4.0 * base_c * (1.0 - base_c)
+			var carve := lerpf(ch * 0.35, ch, clampf(flat_factor, 0.0, 1.0))
+			return base_c + carve
+		_:
+			return 0.0
+
+func _cell_world_height_at(cell: Vector3i, offset_xz: Vector2) -> float:
+	var id := get_cell_item(cell)
+	if id < 0:
+		return collision_base
+	var rot := _get_cell_rot(cell)
+	var local := Vector2(
+		clampf(offset_xz.x / CELL + 0.5, 0.0, 1.0),
+		clampf(offset_xz.y / CELL + 0.5, 0.0, 1.0)
+	)
+	var uv := _unrotate_uv(local, rot)
+	return map_to_local(cell).y + _mesh_height_uv(id, uv.x, uv.y)
+
+# --- MeshLibrary Caching & Procedural 3D Tile Mesh Builder ---
+
+func _ensure_library() -> void:
+	if (
+		mesh_library != null
+		and _material != null
+		and mesh_library.get_item_list().size() == NAMES.size()
+		and int(mesh_library.get_meta("lib_version", 0)) == LIBRARY_VERSION
+	):
+		return
+
 	_material = _make_material()
+
+	# Try loading cached external MeshLibrary first so scene load is instant & tiny
+	if ResourceLoader.exists(LIBRARY_CACHE_PATH):
+		var cached := ResourceLoader.load(LIBRARY_CACHE_PATH, "MeshLibrary", ResourceLoader.CACHE_MODE_REUSE)
+		if (
+			cached is MeshLibrary
+			and int(cached.get_meta("lib_version", 0)) == LIBRARY_VERSION
+			and cached.get_item_list().size() == NAMES.size()
+		):
+			var lib := cached as MeshLibrary
+			for i in NAMES.size():
+				var m := lib.get_item_mesh(i)
+				if m != null and m.get_surface_count() > 0:
+					m.surface_set_material(0, _material)
+			mesh_library = lib
+			return
+
+	var fresh := _build_fresh_library()
+	if Engine.is_editor_hint():
+		_save_library_cache(fresh)
+	mesh_library = fresh
+
+func _build_fresh_library() -> MeshLibrary:
 	var lib := MeshLibrary.new()
+	lib.set_meta("lib_version", LIBRARY_VERSION)
 	for i in NAMES.size():
-		var mesh := PlaneMesh.new()
-		mesh.size = Vector2(CELL, CELL)
-		mesh.subdivide_width = 20
-		mesh.subdivide_depth = 20
-		mesh.material = _material
+		var mesh := _build_tile_mesh(i)
 		lib.create_item(i)
 		lib.set_item_mesh(i, mesh)
 		lib.set_item_name(i, NAMES[i])
 		lib.set_item_preview(i, _make_preview(i))
-	mesh_library = lib
+	return lib
+
+func _save_library_cache(lib: MeshLibrary) -> void:
+	var err := ResourceSaver.save(lib, LIBRARY_CACHE_PATH)
+	if err == OK:
+		lib.take_over_path(LIBRARY_CACHE_PATH)
+
+func _build_tile_mesh(id: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(_material)
+
+	match id:
+		TERRAIN_LILY_POND:
+			_build_lily_pond_geometry(st, id)
+		TILE_HALF_TERRACE:
+			_build_half_terrace_geometry(st, id)
+		TILE_STONE_STAIRS:
+			_build_stone_stairs_geometry(st, id)
+		TILE_WOOD_STAIRS:
+			_build_wood_stairs_geometry(st, id)
+		TILE_WOOD_BRIDGE:
+			_build_wood_bridge_geometry(st, id)
+		TILE_STONE_BRIDGE:
+			_build_stone_bridge_geometry(st, id)
+		TILE_WOOD_DOCK:
+			_build_wood_dock_geometry(st, id)
+		TILE_STONE_WALL:
+			_build_stone_wall_geometry(st, id, false)
+		TILE_STONE_WALL_CORNER:
+			_build_stone_wall_geometry(st, id, true)
+		TILE_WOOD_FENCE:
+			_build_wood_fence_geometry(st, id)
+		_:
+			_build_heightfield_geometry(st, id)
+
+	return st.commit()
+
+func _emit_quad(
+	st: SurfaceTool,
+	p00: Vector3, p10: Vector3, p11: Vector3, p01: Vector3,
+	n00: Vector3, n10: Vector3, n11: Vector3, n01: Vector3,
+	c00: Color, c10: Color, c11: Color, c01: Color
+) -> void:
+	st.set_normal(n00)
+	st.set_color(c00)
+	st.add_vertex(p00)
+	st.set_normal(n10)
+	st.set_color(c10)
+	st.add_vertex(p10)
+	st.set_normal(n11)
+	st.set_color(c11)
+	st.add_vertex(p11)
+
+	st.set_normal(n00)
+	st.set_color(c00)
+	st.add_vertex(p00)
+	st.set_normal(n11)
+	st.set_color(c11)
+	st.add_vertex(p11)
+	st.set_normal(n01)
+	st.set_color(c01)
+	st.add_vertex(p01)
+
+func _add_box_part(st: SurfaceTool, min_p: Vector3, max_p: Vector3, id_r: float, part_id: int, include_bottom: bool = true, face_mask: int = 63) -> void:
+	# face_mask bits: 1=Top, 2=Bottom, 4=Front(+Z), 8=Back(-Z), 16=Left(-X), 32=Right(+X)
+	var pg := float(part_id) / 255.0
+	var c00 := Color(id_r, pg, 0.0, 0.0)
+	var c10 := Color(id_r, pg, 1.0, 0.0)
+	var c11 := Color(id_r, pg, 1.0, 1.0)
+	var c01 := Color(id_r, pg, 0.0, 1.0)
+	# Top (+Y)
+	if (face_mask & 1) != 0:
+		_emit_quad(st,
+			Vector3(min_p.x, max_p.y, min_p.z), Vector3(max_p.x, max_p.y, min_p.z),
+			Vector3(max_p.x, max_p.y, max_p.z), Vector3(min_p.x, max_p.y, max_p.z),
+			Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP, c00, c10, c11, c01)
+	# Bottom (-Y)
+	if include_bottom and (face_mask & 2) != 0:
+		_emit_quad(st,
+			Vector3(min_p.x, min_p.y, max_p.z), Vector3(max_p.x, min_p.y, max_p.z),
+			Vector3(max_p.x, min_p.y, min_p.z), Vector3(min_p.x, min_p.y, min_p.z),
+			Vector3.DOWN, Vector3.DOWN, Vector3.DOWN, Vector3.DOWN, c00, c10, c11, c01)
+	# Front (+Z)
+	if (face_mask & 4) != 0:
+		_emit_quad(st,
+			Vector3(min_p.x, min_p.y, max_p.z), Vector3(max_p.x, min_p.y, max_p.z),
+			Vector3(max_p.x, max_p.y, max_p.z), Vector3(min_p.x, max_p.y, max_p.z),
+			Vector3.BACK, Vector3.BACK, Vector3.BACK, Vector3.BACK, c00, c10, c11, c01)
+	# Back (-Z)
+	if (face_mask & 8) != 0:
+		_emit_quad(st,
+			Vector3(max_p.x, min_p.y, min_p.z), Vector3(min_p.x, min_p.y, min_p.z),
+			Vector3(min_p.x, max_p.y, min_p.z), Vector3(max_p.x, max_p.y, min_p.z),
+			Vector3.FORWARD, Vector3.FORWARD, Vector3.FORWARD, Vector3.FORWARD, c00, c10, c11, c01)
+	# Left (-X)
+	if (face_mask & 16) != 0:
+		_emit_quad(st,
+			Vector3(min_p.x, min_p.y, min_p.z), Vector3(min_p.x, min_p.y, max_p.z),
+			Vector3(min_p.x, max_p.y, max_p.z), Vector3(min_p.x, max_p.y, min_p.z),
+			Vector3.LEFT, Vector3.LEFT, Vector3.LEFT, Vector3.LEFT, c00, c10, c11, c01)
+	# Right (+X)
+	if (face_mask & 32) != 0:
+		_emit_quad(st,
+			Vector3(max_p.x, min_p.y, max_p.z), Vector3(max_p.x, min_p.y, min_p.z),
+			Vector3(max_p.x, max_p.y, min_p.z), Vector3(max_p.x, max_p.y, max_p.z),
+			Vector3.RIGHT, Vector3.RIGHT, Vector3.RIGHT, Vector3.RIGHT, c00, c10, c11, c01)
+
+func _add_sloped_beam(
+	st: SurfaceTool,
+	x0: float, x1: float,
+	z0: float, z1: float,
+	bot0: float, top0: float,
+	bot1: float, top1: float,
+	id_r: float, part_id: int,
+	cap_back: bool = true,
+	cap_front: bool = true,
+	include_bottom: bool = true
+) -> void:
+	# Clean sloped prism with optional end caps to avoid internal Z-fighting between segments
+	var pg := float(part_id) / 255.0
+	var c0 := Color(id_r, pg, 0.0, 0.0)
+	var c1 := Color(id_r, pg, 1.0, 1.0)
+	var dz := z1 - z0
+	var top_n := Vector3(0.0, dz, -(top1 - top0)).normalized()
+	var bot_n := Vector3(0.0, -dz, (bot1 - bot0)).normalized()
+
+	# Top
+	_emit_quad(st,
+		Vector3(x0, top0, z0), Vector3(x1, top0, z0),
+		Vector3(x1, top1, z1), Vector3(x0, top1, z1),
+		top_n, top_n, top_n, top_n, c0, c0, c1, c1)
+	# Bottom
+	if include_bottom:
+		_emit_quad(st,
+			Vector3(x0, bot1, z1), Vector3(x1, bot1, z1),
+			Vector3(x1, bot0, z0), Vector3(x0, bot0, z0),
+			bot_n, bot_n, bot_n, bot_n, c1, c1, c0, c0)
+	# Left (-X)
+	_emit_quad(st,
+		Vector3(x0, bot0, z0), Vector3(x0, bot1, z1),
+		Vector3(x0, top1, z1), Vector3(x0, top0, z0),
+		Vector3.LEFT, Vector3.LEFT, Vector3.LEFT, Vector3.LEFT, c0, c1, c1, c0)
+	# Right (+X)
+	_emit_quad(st,
+		Vector3(x1, bot1, z1), Vector3(x1, bot0, z0),
+		Vector3(x1, top0, z0), Vector3(x1, top1, z1),
+		Vector3.RIGHT, Vector3.RIGHT, Vector3.RIGHT, Vector3.RIGHT, c1, c0, c0, c1)
+	# Back (-Z, at z0)
+	if cap_back:
+		_emit_quad(st,
+			Vector3(x1, bot0, z0), Vector3(x0, bot0, z0),
+			Vector3(x0, top0, z0), Vector3(x1, top0, z0),
+			Vector3.FORWARD, Vector3.FORWARD, Vector3.FORWARD, Vector3.FORWARD, c0, c0, c0, c0)
+	# Front (+Z, at z1)
+	if cap_front:
+		_emit_quad(st,
+			Vector3(x0, bot1, z1), Vector3(x1, bot1, z1),
+			Vector3(x1, top1, z1), Vector3(x0, top1, z1),
+			Vector3.BACK, Vector3.BACK, Vector3.BACK, Vector3.BACK, c1, c1, c1, c1)
+
+func _vertex_normal_uv(id: int, u: float, v: float) -> Vector3:
+	if id <= 17 or (id >= 19 and id <= 24) or id == TILE_HALF_TERRACE or (id >= TILE_STONE_WALL and id <= TILE_WOOD_FENCE):
+		return Vector3.UP
+	var eps := 0.025
+	var hx := (_mesh_height_uv(id, minf(1.0, u + eps), v) - _mesh_height_uv(id, maxf(0.0, u - eps), v)) / (2.0 * eps * CELL)
+	var hz := (_mesh_height_uv(id, u, minf(1.0, v + eps)) - _mesh_height_uv(id, u, maxf(0.0, v - eps))) / (2.0 * eps * CELL)
+	return Vector3(-hx, 1.0, -hz).normalized()
+
+func _build_heightfield_geometry(st: SurfaceTool, id: int) -> void:
+	var id_r := float(id) / 255.0
+	var is_sculpted_cliff := (id >= TILE_CLIFF_STRAIGHT and id <= TILE_CLIFF_WATERFALL)
+
+	var stops: Array[float] = []
+	if is_water_tile(id):
+		for i in 5:
+			stops.append(float(i) / 4.0)
+	elif is_flat_bevelable(id):
+		for s in FLAT_STOPS:
+			stops.append(s)
+	else:
+		var subdiv := 18
+		for i in range(subdiv + 1):
+			stops.append(float(i) / float(subdiv))
+
+	var n := stops.size() - 1
+	for iz in n:
+		var v0 := stops[iz]
+		var v1 := stops[iz + 1]
+		for ix in n:
+			var u0 := stops[ix]
+			var u1 := stops[ix + 1]
+
+			var h00 := _mesh_height_uv(id, u0, v0)
+			var h10 := _mesh_height_uv(id, u1, v0)
+			var h11 := _mesh_height_uv(id, u1, v1)
+			var h01 := _mesh_height_uv(id, u0, v1)
+
+			var p00 := Vector3((u0 - 0.5) * CELL, h00, (v0 - 0.5) * CELL)
+			var p10 := Vector3((u1 - 0.5) * CELL, h10, (v0 - 0.5) * CELL)
+			var p11 := Vector3((u1 - 0.5) * CELL, h11, (v1 - 0.5) * CELL)
+			var p01 := Vector3((u0 - 0.5) * CELL, h01, (v1 - 0.5) * CELL)
+
+			var n00 := _vertex_normal_uv(id, u0, v0)
+			var n10 := _vertex_normal_uv(id, u1, v0)
+			var n11 := _vertex_normal_uv(id, u1, v1)
+			var n01 := _vertex_normal_uv(id, u0, v1)
+
+			var part_g := 0.0
+			var avg_h := (h00 + h10 + h11 + h01) * 0.25
+			var avg_ny := (n00.y + n10.y + n11.y + n01.y) * 0.25
+			if is_sculpted_cliff and (avg_ny < 0.78 or (avg_h > 0.04 and avg_h < 0.94)):
+				if id == TILE_CLIFF_WATERFALL:
+					# Entire waterfall cliff face uses part 4 so shader blends rock -> water smoothly!
+					part_g = 4.0 / 255.0
+				else:
+					part_g = 1.0 / 255.0
+
+			if part_g > 0.0:
+				_emit_quad(
+					st, p00, p10, p11, p01, n00, n10, n11, n01,
+					Color(id_r, part_g, u0, clampf(h00, 0.0, 1.0)),
+					Color(id_r, part_g, u1, clampf(h10, 0.0, 1.0)),
+					Color(id_r, part_g, u1, clampf(h11, 0.0, 1.0)),
+					Color(id_r, part_g, u0, clampf(h01, 0.0, 1.0))
+				)
+			else:
+				_emit_quad(
+					st, p00, p10, p11, p01, n00, n10, n11, n01,
+					Color(id_r, 0.0, u0, v0),
+					Color(id_r, 0.0, u1, v0),
+					Color(id_r, 0.0, u1, v1),
+					Color(id_r, 0.0, u0, v1)
+				)
+
+func _build_lily_pond_geometry(st: SurfaceTool, id: int) -> void:
+	# Recessed calm pond surface
+	_build_heightfield_geometry(st, id)
+	var id_r := float(id) / 255.0
+	var pg := 5.0 / 255.0
+	var pad_y := WATER_SURFACE_Y + 0.015
+
+	# 4 sculpted floating lily pads with V-notch cutouts + 2 lotus blossoms
+	var pads := [
+		{"pos": Vector2(-0.42, -0.34), "r": 0.28, "ang": 0.4, "flower": true},
+		{"pos": Vector2(0.38, -0.22), "r": 0.24, "ang": 2.1, "flower": false},
+		{"pos": Vector2(-0.18, 0.44), "r": 0.26, "ang": 4.0, "flower": false},
+		{"pos": Vector2(0.46, 0.36), "r": 0.22, "ang": 5.2, "flower": true},
+	]
+	for pad in pads:
+		var c2: Vector2 = pad["pos"]
+		var r: float = pad["r"]
+		var ang0: float = pad["ang"]
+		var segs := 10
+		var arc_span := TAU - 0.55 # Natural V-notch in lily pad
+		var center_v := Vector3(c2.x, pad_y, c2.y)
+		var c_mid := Color(id_r, pg, 0.0, 0.0)
+		var c_rim := Color(id_r, pg, 0.0, 1.0)
+		for i in segs:
+			var a0 := ang0 + (float(i) / float(segs)) * arc_span
+			var a1 := ang0 + (float(i + 1) / float(segs)) * arc_span
+			var p1 := Vector3(c2.x + cos(a0) * r, pad_y + 0.008, c2.y + sin(a0) * r)
+			var p2 := Vector3(c2.x + cos(a1) * r, pad_y + 0.008, c2.y + sin(a1) * r)
+			st.set_normal(Vector3.UP)
+			st.set_color(c_mid)
+			st.add_vertex(center_v)
+			st.set_normal(Vector3.UP)
+			st.set_color(c_rim)
+			st.add_vertex(p1)
+			st.set_normal(Vector3.UP)
+			st.set_color(c_rim)
+			st.add_vertex(p2)
+
+		if pad["flower"]:
+			var petals := 6
+			var pr := r * 0.48
+			var fc := Vector3(c2.x, pad_y + 0.025, c2.y)
+			var c_base := Color(id_r, pg, 0.5, 0.0)
+			var c_tip := Color(id_r, pg, 0.5, 1.0)
+			var c_gold := Color(id_r, pg, 1.0, 0.5)
+			for p in petals:
+				var pa := ang0 + float(p) * (TAU / float(petals))
+				var pa_l := pa - 0.34
+				var pa_r := pa + 0.34
+				var tip := Vector3(c2.x + cos(pa) * pr, pad_y + 0.09, c2.y + sin(pa) * pr)
+				var side_l := Vector3(c2.x + cos(pa_l) * pr * 0.55, pad_y + 0.045, c2.y + sin(pa_l) * pr * 0.55)
+				var side_r := Vector3(c2.x + cos(pa_r) * pr * 0.55, pad_y + 0.045, c2.y + sin(pa_r) * pr * 0.55)
+				var pn := Vector3(cos(pa) * 0.3, 0.95, sin(pa) * 0.3).normalized()
+				_emit_quad(st, fc, side_l, tip, side_r, pn, pn, pn, pn, c_base, c_base, c_tip, c_base)
+			# Small golden lotus heart
+			var cr := pr * 0.25
+			_emit_quad(st,
+				Vector3(c2.x - cr, pad_y + 0.055, c2.y - cr), Vector3(c2.x + cr, pad_y + 0.055, c2.y - cr),
+				Vector3(c2.x + cr, pad_y + 0.055, c2.y + cr), Vector3(c2.x - cr, pad_y + 0.055, c2.y + cr),
+				Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP, c_gold, c_gold, c_gold, c_gold)
+
+func _build_half_terrace_geometry(st: SurfaceTool, id: int) -> void:
+	# Flat +0.5m walkable auto-biome terrace top + crisp carved stone rim border
+	var id_r := float(id) / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var top_y := 0.5
+	var inset := 0.08
+	# Inner walkable auto-biome top (part 0)
+	_emit_quad(st,
+		Vector3(-hx + inset, top_y, -hz + inset), Vector3(hx - inset, top_y, -hz + inset),
+		Vector3(hx - inset, top_y, hz - inset), Vector3(-hx + inset, top_y, hz - inset),
+		Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP,
+		Color(id_r, 0.0, 0.04, 0.04), Color(id_r, 0.0, 0.96, 0.04),
+		Color(id_r, 0.0, 0.96, 0.96), Color(id_r, 0.0, 0.04, 0.96))
+	# Stone coping lip around the 4 outer edges (part 2) with zero coplanar corner overlaps
+	var lip_h := 0.10
+	_add_box_part(st, Vector3(-hx, top_y - lip_h, -hz), Vector3(hx, top_y + 0.005, -hz + inset), id_r, 2, false, 61)
+	_add_box_part(st, Vector3(-hx, top_y - lip_h, hz - inset), Vector3(hx, top_y + 0.005, hz), id_r, 2, false, 61)
+	_add_box_part(st, Vector3(-hx, top_y - lip_h, -hz + inset), Vector3(-hx + inset, top_y + 0.005, hz - inset), id_r, 2, false, 49)
+	_add_box_part(st, Vector3(hx - inset, top_y - lip_h, -hz + inset), Vector3(hx, top_y + 0.005, hz - inset), id_r, 2, false, 49)
+
+func _build_stone_stairs_geometry(st: SurfaceTool, id: int) -> void:
+	var id_r := float(id) / 255.0
+	var steps := 5
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var curb_w := 0.20
+	var pad := 0.004
+
+	# 5 clean stone steps with ZERO internal coplanar faces:
+	# - Each riser only spans from previous step top to this step top (no overlapping Z planes)
+	# - Left/Right faces omitted (cleanly bounded by the curbs, zero coplanar X planes)
+	# - Only the top step emits the full-height Back (-Z) face
+	for s in steps:
+		var v_back := float(steps - 1 - s) / float(steps)
+		var v_front := float(steps - s) / float(steps)
+		var z_back := (v_back - 0.5) * CELL
+		var z_front := (v_front - 0.5) * CELL
+		var y_prev := float(s) / float(steps)
+		var y_top := float(s + 1) / float(steps)
+		# Top tread + front riser only (face_mask: 1=Top, 4=Front)
+		_add_box_part(st, Vector3(-hx + curb_w, y_prev, z_back), Vector3(hx - curb_w, y_top, z_front), id_r, 2, false, 1 | 4)
+
+	# Full-height solid Back (-Z) wall behind top step (inset 2mm so stacked stairs never Z-fight)
+	_add_box_part(st, Vector3(-hx + curb_w, 0.0, -hz + 0.002), Vector3(hx - curb_w, 1.0, -hz + 0.02), id_r, 2, false, 8)
+
+	# Solid closed sloped stone curbs on West and East sides (inset 4mm from ±hx and 2mm from ±hz
+	# so adjacent plateaus, _Cliffs, and stacked stairs never share a coplanar plane!)
+	for side in [-1, 1]:
+		var x0 := (-hx + pad) if side < 0 else (hx - curb_w)
+		var x1 := (-hx + curb_w) if side < 0 else (hx - pad)
+		_add_sloped_beam(st, x0, x1, -hz + 0.002, hz - 0.002, 0.0, 1.08, 0.0, 0.14, id_r, 2, true, true, false)
+
+func _build_wood_stairs_geometry(st: SurfaceTool, id: int) -> void:
+	var id_r := float(id) / 255.0
+	var steps := 5
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var tread_hw := hx - 0.18
+
+	# 5 thick timber stair treads (cleanly narrower than posts so zero coplanar faces)
+	for s in steps:
+		var v_back := float(steps - 1 - s) / float(steps)
+		var v_front := float(steps - s) / float(steps)
+		var z_back := (v_back - 0.5) * CELL
+		var z_front := (v_front - 0.5) * CELL + 0.03
+		var y_top := float(s + 1) / float(steps)
+		_add_box_part(st, Vector3(-tread_hw, y_top - 0.09, z_back), Vector3(tread_hw, y_top, minf(hz - 0.004, z_front)), id_r, 3)
+
+	# Twin solid sloped wooden stringers + 3D posts & 3D handrails (zero coplanar intersections)
+	for side in [-1.0, 1.0]:
+		var sx0: float = -hx + 0.04 if side < 0.0 else hx - 0.20
+		var sx1: float = sx0 + 0.16
+		_add_sloped_beam(st, sx0, sx1, -hz + 0.003, hz - 0.003, 0.0, 1.0, 0.0, 0.16, id_r, 3, true, true, false)
+
+		var px: float = side * (hx - 0.11)
+		# Posts extend slightly above handrails so handrail top never Z-fights with post top
+		_add_box_part(st, Vector3(px - 0.05, 0.0, hz - 0.16), Vector3(px + 0.05, 0.68, hz - 0.06), id_r, 3, false)
+		_add_box_part(st, Vector3(px - 0.05, 0.0, -0.05), Vector3(px + 0.05, 1.08, 0.05), id_r, 3, false)
+		_add_box_part(st, Vector3(px - 0.05, 0.0, -hz + 0.06), Vector3(px + 0.05, 1.54, -hz + 0.16), id_r, 3, false)
+		# Solid 3D sloped handrail (narrower than posts: ±0.038 vs ±0.05)
+		_add_sloped_beam(st, px - 0.038, px + 0.038, -hz + 0.004, hz - 0.004, 1.38, 1.46, 0.54, 0.62, id_r, 3)
+
+func _build_wood_bridge_geometry(st: SurfaceTool, id: int) -> void:
+	# Pure 3D arched timber bridge (works over recessed water AND elevated gorges!)
+	var id_r := float(id) / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var planks := 9
+	var deck_hw := hx * 0.80
+
+	# Arched timber deck planks
+	for i in planks:
+		var v0 := float(i) / float(planks)
+		var v1 := float(i + 1) / float(planks)
+		var vm := (v0 + v1) * 0.5
+		var arch_y := 0.02 + sin(vm * PI) * 0.18
+		var z0 := (v0 - 0.5) * CELL + 0.015
+		var z1 := (v1 - 0.5) * CELL - 0.015
+		_add_box_part(st, Vector3(-deck_hw, arch_y - 0.06, z0), Vector3(deck_hw, arch_y + 0.03, z1), id_r, 3)
+
+	# Twin underside longitudinal arched stringer beams + 6 vertical posts + solid 3D top & mid rails
+	for sx in [-1.0, 1.0]:
+		var px: float = sx * (deck_hw - 0.08)
+		var beam_x: float = sx * (deck_hw - 0.22)
+
+		for seg in 6:
+			var v0 := float(seg) / 6.0
+			var v1 := float(seg + 1) / 6.0
+			var z0 := (v0 - 0.5) * CELL
+			var z1 := (v1 - 0.5) * CELL
+			var a0 := 0.02 + sin(v0 * PI) * 0.18
+			var a1 := 0.02 + sin(v1 * PI) * 0.18
+			var cb := (seg == 0)
+			var cf := (seg == 5)
+			# Underside longitudinal structural beam (no internal segment caps)
+			_add_sloped_beam(st, beam_x - 0.07, beam_x + 0.07, z0, z1, a0 - 0.18, a0 - 0.065, a1 - 0.18, a1 - 0.065, id_r, 3, cb, cf)
+			# Solid 3D top handrail
+			_add_sloped_beam(st, px - 0.042, px + 0.042, z0, z1, a0 + 0.44, a0 + 0.52, a1 + 0.44, a1 + 0.52, id_r, 3, cb, cf)
+			# Solid 3D mid-rail
+			_add_sloped_beam(st, px - 0.03, px + 0.03, z0, z1, a0 + 0.22, a0 + 0.28, a1 + 0.22, a1 + 0.28, id_r, 3, cb, cf)
+
+		# 3 sturdy vertical posts per side extending down as pilings into water/bank
+		for zp in [-0.84, 0.0, 0.84]:
+			var v_p: float = zp * 0.5 + 0.5
+			var arch_y: float = 0.02 + sin(v_p * PI) * 0.18
+			_add_box_part(
+				st,
+				Vector3(px - 0.06, -0.55, zp * hz - 0.06),
+				Vector3(px + 0.06, arch_y + 0.58, zp * hz + 0.06),
+				id_r, 3
+			)
+
+func _build_stone_bridge_geometry(st: SurfaceTool, id: int) -> void:
+	# Arched masonry stone bridge with solid curved arch spandrels & stone parapets (zero Z-fighting)
+	var id_r := float(id) / 255.0
+	var hx := CELL * 0.5
+	var deck_hw := hx * 0.86
+	var parapet_w := 0.18
+	var segs := 8
+
+	for seg in segs:
+		var v0 := float(seg) / float(segs)
+		var v1 := float(seg + 1) / float(segs)
+		var z0 := (v0 - 0.5) * CELL
+		var z1 := (v1 - 0.5) * CELL
+		var top0 := 0.02 + sin(v0 * PI) * 0.22
+		var top1 := 0.02 + sin(v1 * PI) * 0.22
+		var arch0 := -0.45 + pow(sin(v0 * PI), 0.72) * 0.52
+		var arch1 := -0.45 + pow(sin(v1 * PI), 0.72) * 0.52
+		var cb := (seg == 0)
+		var cf := (seg == segs - 1)
+		# Main arched deck & vault body (no internal segment caps)
+		_add_sloped_beam(st, -deck_hw, deck_hw, z0, z1, arch0, top0, arch1, top1, id_r, 2, cb, cf, true)
+		# Solid stone side parapets (cleanly seated on top0, inset 3mm from outer deck edge)
+		_add_sloped_beam(st, -deck_hw + 0.003, -deck_hw + parapet_w, z0, z1, top0, top0 + 0.36, top1, top1 + 0.36, id_r, 2, cb, cf, false)
+		_add_sloped_beam(st, deck_hw - parapet_w, deck_hw - 0.003, z0, z1, top0, top0 + 0.36, top1, top1 + 0.36, id_r, 2, cb, cf, false)
+		# Wider coping capstone cleanly seated on top of parapet (top0 + 0.36 .. top0 + 0.43)
+		_add_sloped_beam(st, -deck_hw - 0.02, -deck_hw + parapet_w + 0.02, z0, z1, top0 + 0.36, top0 + 0.43, top1 + 0.36, top1 + 0.43, id_r, 2, cb, cf, true)
+		_add_sloped_beam(st, deck_hw - parapet_w - 0.02, deck_hw + 0.02, z0, z1, top0 + 0.36, top0 + 0.43, top1 + 0.36, top1 + 0.43, id_r, 2, cb, cf, true)
+
+func _build_wood_dock_geometry(st: SurfaceTool, id: int) -> void:
+	# Tiling weathered timber pier/dock deck (+0.06m) on wooden pilings
+	var id_r := float(id) / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var planks := 8
+	for i in planks:
+		var v0 := float(i) / float(planks)
+		var v1 := float(i + 1) / float(planks)
+		var z0 := (v0 - 0.5) * CELL + 0.012
+		var z1 := (v1 - 0.5) * CELL - 0.012
+		_add_box_part(st, Vector3(-hx + 0.02, -0.02, z0), Vector3(hx - 0.02, 0.06, z1), id_r, 3)
+
+	# Underside joists (top cleanly below plank underside at -0.024)
+	for sx in [-0.72, 0.0, 0.72]:
+		_add_box_part(st, Vector3(sx - 0.06, -0.16, -hz + 0.04), Vector3(sx + 0.06, -0.024, hz - 0.04), id_r, 3)
+
+	# 4 corner timber pilings / mooring bollards
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var px: float = sx * (hx - 0.14)
+			var pz: float = sz * (hz - 0.14)
+			_add_box_part(st, Vector3(px - 0.075, -0.68, pz - 0.075), Vector3(px + 0.075, 0.24, pz + 0.075), id_r, 3)
+
+func _build_stone_wall_geometry(st: SurfaceTool, id: int, is_corner: bool) -> void:
+	# Walkable auto-biome ground underneath (bevelable flat base)
+	_build_heightfield_geometry(st, id)
+	var id_r := float(id) / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var wall_t := 0.34
+	var wall_h := 0.62
+
+	# Main stone wall along North edge (-Z) — omit bottom & top faces (covered by ground & coping)
+	var n_x0 := (-hx + wall_t + 0.04) if is_corner else (-hx + 0.002)
+	_add_box_part(st, Vector3(n_x0, 0.0, -hz + 0.002), Vector3(hx - 0.002, wall_h, -hz + wall_t), id_r, 2, false, 60)
+	# Overhanging carved stone coping capstone
+	_add_box_part(st, Vector3(n_x0, wall_h, -hz - 0.025), Vector3(hx - 0.002, wall_h + 0.09, -hz + wall_t + 0.03), id_r, 2, true)
+
+	if is_corner:
+		# Matching West-edge wall (-X) cleanly meeting the corner pillar (zero coplanar overlap)
+		_add_box_part(st, Vector3(-hx + 0.002, 0.0, -hz + wall_t + 0.04), Vector3(-hx + wall_t, wall_h, hz - 0.002), id_r, 2, false, 60)
+		_add_box_part(st, Vector3(-hx - 0.025, wall_h, -hz + wall_t + 0.04), Vector3(-hx + wall_t + 0.03, wall_h + 0.09, hz - 0.002), id_r, 2, true)
+		# Corner stone pillar accent wrapping the L-junction
+		_add_box_part(st, Vector3(-hx - 0.03, 0.0, -hz - 0.03), Vector3(-hx + wall_t + 0.05, wall_h + 0.18, -hz + wall_t + 0.05), id_r, 2, false)
+
+func _build_wood_fence_geometry(st: SurfaceTool, id: int) -> void:
+	# Walkable auto-biome ground underneath
+	_build_heightfield_geometry(st, id)
+	var id_r := float(id) / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var fz := -hz + 0.16
+
+	# 3 sturdy vertical wooden fence posts along North edge (omit bottom at y=0)
+	for px in [-hx + 0.14, 0.0, hx - 0.14]:
+		_add_box_part(st, Vector3(px - 0.065, 0.0, fz - 0.065), Vector3(px + 0.065, 0.68, fz + 0.065), id_r, 3, false)
+	# Twin horizontal wooden fence rails (inset 2mm from ±hx so tiled fences don't Z-fight at ends)
+	_add_box_part(st, Vector3(-hx + 0.002, 0.18, fz - 0.035), Vector3(hx - 0.002, 0.27, fz + 0.035), id_r, 3)
+	_add_box_part(st, Vector3(-hx + 0.002, 0.46, fz - 0.035), Vector3(hx - 0.002, 0.56, fz + 0.035), id_r, 3)
+
+# --- Materials ---
 
 func _make_material() -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = load(SHADER_PATH)
-	var dummy := Image.create(1, 1, false, Image.FORMAT_RGB8)
-	dummy.fill(Color(1.0, 0.0, 0.0))
+	var dummy := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	dummy.fill(Color(1.0, 0.0, 0.0, 0.0))
 	_id_tex = ImageTexture.create_from_image(dummy)
 	mat.set_shader_parameter("terrain_ids", _id_tex)
 	mat.set_shader_parameter("tex_grass", _load_tex(TEX_PATHS[0]))
 	mat.set_shader_parameter("tex_forest", _load_tex(TEX_PATHS[1]))
 	mat.set_shader_parameter("tex_cobble", _load_tex(TEX_PATHS[2]))
+	mat.set_shader_parameter("tex_rock_albedo", _load_tex(ROCK_TEX_PATH))
+	mat.set_shader_parameter("tex_rock_normal", _load_tex(ROCK_NORM_PATH))
+	mat.set_shader_parameter("tex_rock_roughness", _load_tex(ROCK_ROUGH_PATH))
 	mat.set_shader_parameter("map_origin", Vector2.ZERO)
 	mat.set_shader_parameter("cell_size", CELL)
 	mat.set_shader_parameter("elevation_step", cell_size.y)
 	mat.set_shader_parameter("uv_scale", 1.0 / texture_world_size)
 	mat.set_shader_parameter("blend_width", blend_width)
 	mat.set_shader_parameter("bevel_radius", bevel_radius)
+	mat.set_shader_parameter("cliff_uv_scale", cliff_uv_scale)
 	return mat
 
 func _apply_material_params() -> void:
@@ -279,15 +1324,53 @@ func _apply_material_params() -> void:
 		_material.set_shader_parameter("uv_scale", 1.0 / texture_world_size)
 		_material.set_shader_parameter("blend_width", blend_width)
 		_material.set_shader_parameter("bevel_radius", bevel_radius)
-	if _cliff_material != null and _cliff_material is ShaderMaterial:
-		(_cliff_material as ShaderMaterial).set_shader_parameter("uv_scale", cliff_uv_scale)
+		_material.set_shader_parameter("cliff_uv_scale", cliff_uv_scale)
+	if _cliff_material != null:
+		_cliff_material.set_shader_parameter("uv_scale", cliff_uv_scale)
 
-const PREVIEW_GRASS := Color(0.40, 0.62, 0.32)
-const PREVIEW_FOREST := Color(0.38, 0.24, 0.13)
-const PREVIEW_COBBLE := Color(0.72, 0.68, 0.62)
+func _load_tex(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		return load(path)
+	return null
+
+# --- Palette Preview Icon Generator ---
+
+const PREVIEW_GRASS := Color(0.38, 0.63, 0.30)
+const PREVIEW_FOREST := Color(0.38, 0.25, 0.14)
+const PREVIEW_COBBLE := Color(0.73, 0.70, 0.64)
+const PREVIEW_FLAGSTONE := Color(0.62, 0.65, 0.64)
+const PREVIEW_BRICK := Color(0.68, 0.34, 0.22)
+const PREVIEW_DIRT := Color(0.62, 0.45, 0.28)
+const PREVIEW_SAND := Color(0.88, 0.79, 0.56)
+const PREVIEW_GRAVEL := Color(0.56, 0.58, 0.62)
+const PREVIEW_MUD := Color(0.30, 0.24, 0.19)
+const PREVIEW_DARK_MOSS := Color(0.18, 0.42, 0.28)
+const PREVIEW_FARMLAND := Color(0.34, 0.21, 0.12)
+const PREVIEW_AUTUMN := Color(0.80, 0.42, 0.16)
+const PREVIEW_RED_CLAY := Color(0.76, 0.38, 0.24)
+const PREVIEW_SNOW := Color(0.89, 0.94, 0.99)
+const PREVIEW_WATER := Color(0.14, 0.58, 0.68)
+const PREVIEW_DEEP_WATER := Color(0.06, 0.28, 0.48)
+const PREVIEW_ROCK := Color(0.45, 0.43, 0.40)
+const PREVIEW_WOOD := Color(0.52, 0.33, 0.17)
+
+func _biome_rim_tint(id: int) -> Color:
+	match id:
+		TERRAIN_SNOW, TILE_SNOW_SLOPE: return Color(0.90, 0.95, 1.0, 1.0)
+		TERRAIN_SAND, TILE_SAND_SLOPE, TILE_SAND_DIAG, TILE_SAND_CORNER: return Color(0.88, 0.79, 0.56, 1.0)
+		TERRAIN_RED_CLAY: return Color(0.78, 0.40, 0.24, 1.0)
+		TERRAIN_AUTUMN: return Color(0.82, 0.46, 0.18, 1.0)
+		TERRAIN_DARK_MOSS: return Color(0.20, 0.44, 0.28, 1.0)
+		TERRAIN_FOREST, TILE_FOREST_SLOPE: return Color(0.34, 0.32, 0.18, 1.0)
+		TERRAIN_DIRT, TILE_DIRT_SLOPE, TERRAIN_FARMLAND: return Color(0.54, 0.38, 0.24, 1.0)
+		TERRAIN_COBBLE, TERRAIN_FLAGSTONE, TILE_COBBLE_SLOPE: return Color(0.62, 0.62, 0.58, 1.0)
+		TERRAIN_BRICK: return Color(0.66, 0.34, 0.22, 1.0)
+		TERRAIN_GRAVEL, TILE_ROCKY_RAMP: return Color(0.54, 0.56, 0.58, 1.0)
+		TERRAIN_MUD: return Color(0.30, 0.25, 0.20, 1.0)
+		_: return Color(0.36, 0.58, 0.28, 1.0)
 
 func _make_preview(id: int) -> Texture2D:
-	var s := 72
+	var s := 64
 	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
 	for y in s:
 		for x in s:
@@ -296,55 +1379,233 @@ func _make_preview(id: int) -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 func _preview_color(id: int, local: Vector2) -> Color:
-	var grass := PREVIEW_GRASS
-	var forest := PREVIEW_FOREST
-	var cobble := PREVIEW_COBBLE
-	var slash := smoothstep(-0.07, 0.07, local.x - local.y)
-	var backslash := smoothstep(-0.07, 0.07, local.x + local.y - 1.0)
-	var ne := 1.0 - smoothstep(0.62, 0.88, local.distance_to(Vector2(1.0, 0.0)))
-	var se := 1.0 - smoothstep(0.62, 0.88, local.distance_to(Vector2(1.0, 1.0)))
-	var sw := 1.0 - smoothstep(0.62, 0.88, local.distance_to(Vector2(0.0, 1.0)))
-	var nw := 1.0 - smoothstep(0.62, 0.88, local.distance_to(Vector2(0.0, 0.0)))
-	match id:
-		1:
-			return forest
-		2:
-			return cobble
-		3:
-			return grass.lerp(cobble, slash)
-		4:
-			return grass.lerp(cobble, backslash)
-		5:
-			return grass.lerp(forest, slash)
-		6:
-			return grass.lerp(forest, backslash)
-		7:
-			return forest.lerp(cobble, slash)
-		8:
-			return forest.lerp(cobble, backslash)
-		9:
-			return grass.lerp(cobble, ne)
-		10:
-			return grass.lerp(cobble, se)
-		11:
-			return grass.lerp(cobble, sw)
-		12:
-			return grass.lerp(cobble, nw)
-		13:
-			return grass.lerp(forest, ne)
-		14:
-			return grass.lerp(forest, se)
-		15:
-			return grass.lerp(forest, sw)
-		16:
-			return grass.lerp(forest, nw)
-		_:
-			return grass
+	var diag := smoothstep(-0.07, 0.07, local.x - local.y)
+	var corner_r1 := 1.0 - smoothstep(0.88, 1.04, local.distance_to(Vector2(1.0, 0.0)))
 
-func _load_tex(path: String) -> Texture2D:
-	if ResourceLoader.exists(path):
-		return load(path)
-	return null
+	match id:
+		TERRAIN_GRASS:
+			return PREVIEW_GRASS
+		TERRAIN_MEADOW:
+			var d := ((int(local.x * 7.0) * 13 + int(local.y * 7.0) * 29) % 11)
+			if d == 0: return Color(0.98, 0.86, 0.20)
+			elif d == 3: return Color(0.95, 0.95, 0.98)
+			elif d == 7: return Color(0.55, 0.65, 0.96)
+			return PREVIEW_GRASS
+		TERRAIN_FOREST:
+			return PREVIEW_FOREST
+		TERRAIN_DIRT:
+			return PREVIEW_DIRT
+		TERRAIN_COBBLE:
+			return PREVIEW_COBBLE
+		TERRAIN_FLAGSTONE:
+			var gx := fposmod(local.x * 3.0 + (0.5 if int(local.y * 3.0) % 2 == 1 else 0.0), 1.0)
+			var gy := fposmod(local.y * 3.0, 1.0)
+			if gx < 0.09 or gy < 0.09:
+				return PREVIEW_DARK_MOSS
+			return PREVIEW_FLAGSTONE
+		TERRAIN_BRICK:
+			var bx := fposmod(local.x * 3.0 + (0.5 if int(local.y * 6.0) % 2 == 1 else 0.0), 1.0)
+			var by := fposmod(local.y * 6.0, 1.0)
+			if bx < 0.08 or by < 0.14:
+				return Color(0.56, 0.54, 0.49)
+			return PREVIEW_BRICK
+		TERRAIN_SAND:
+			return PREVIEW_SAND.lightened(sin(local.x * 20.0 + local.y * 8.0) * 0.03)
+		TERRAIN_GRAVEL:
+			return PREVIEW_GRAVEL
+		TERRAIN_MUD:
+			var p := 1.0 - smoothstep(0.22, 0.35, local.distance_to(Vector2(0.5, 0.5)))
+			return PREVIEW_MUD.lerp(Color(0.22, 0.28, 0.34), p * 0.7)
+		TERRAIN_DARK_MOSS:
+			return PREVIEW_DARK_MOSS.lightened(sin(local.x * 14.0) * sin(local.y * 14.0) * 0.05)
+		TERRAIN_FARMLAND:
+			var fur := sin(local.x * 28.0) * 0.5 + 0.5
+			return PREVIEW_FARMLAND.lerp(PREVIEW_FARMLAND.lightened(0.22), fur)
+		TERRAIN_AUTUMN:
+			var ld := ((int(local.x * 8.0) * 17 + int(local.y * 8.0) * 31) % 7)
+			if ld == 1: return Color(0.94, 0.72, 0.18)
+			if ld == 4: return Color(0.76, 0.22, 0.14)
+			return PREVIEW_AUTUMN
+		TERRAIN_RED_CLAY:
+			return PREVIEW_RED_CLAY.lightened(sin(local.x * 12.0 + local.y * 8.0) * 0.06)
+		TERRAIN_SNOW:
+			return PREVIEW_SNOW.darkened(smoothstep(0.5, 0.9, sin(local.x * 10.0 + local.y * 10.0) * 0.5 + 0.5) * 0.08)
+		TERRAIN_SHALLOW_WATER:
+			return PREVIEW_WATER.lightened(sin(local.x * 18.0 + local.y * 12.0) * 0.04)
+		TERRAIN_DEEP_WATER:
+			return PREVIEW_DEEP_WATER
+		TERRAIN_LILY_POND:
+			var d1 := local.distance_to(Vector2(0.32, 0.34))
+			var d2 := local.distance_to(Vector2(0.68, 0.64))
+			if d1 < 0.08: return Color(0.96, 0.60, 0.74)
+			if d1 < 0.19 or d2 < 0.16: return Color(0.20, 0.52, 0.20)
+			return PREVIEW_WATER.darkened(0.12)
+		TILE_STREAM_CHANNEL:
+			var dc := absf(local.x - 0.5)
+			if dc < 0.24:
+				return PREVIEW_WATER.lightened(sin(local.y * 22.0) * 0.06)
+			elif dc < 0.32:
+				return Color(0.86, 0.94, 0.97)
+			return PREVIEW_GRASS
+		TILE_COBBLE_DIAG:
+			return PREVIEW_GRASS.lerp(PREVIEW_COBBLE, diag)
+		TILE_COBBLE_CORNER:
+			return PREVIEW_GRASS.lerp(PREVIEW_COBBLE, corner_r1)
+		TILE_DIRT_DIAG:
+			return PREVIEW_GRASS.lerp(PREVIEW_DIRT, diag)
+		TILE_DIRT_CORNER:
+			return PREVIEW_GRASS.lerp(PREVIEW_DIRT, corner_r1)
+		TILE_SAND_DIAG:
+			return PREVIEW_GRASS.lerp(PREVIEW_SAND, diag)
+		TILE_SAND_CORNER:
+			return PREVIEW_GRASS.lerp(PREVIEW_SAND, corner_r1)
+		TILE_GRASS_SLOPE, TILE_FOREST_SLOPE, TILE_DIRT_SLOPE, TILE_COBBLE_SLOPE, TILE_SAND_SLOPE, TILE_SNOW_SLOPE, TILE_ROCKY_RAMP:
+			var base := PREVIEW_GRASS
+			if id == TILE_FOREST_SLOPE: base = PREVIEW_FOREST
+			elif id == TILE_DIRT_SLOPE: base = PREVIEW_DIRT
+			elif id == TILE_COBBLE_SLOPE: base = PREVIEW_COBBLE
+			elif id == TILE_SAND_SLOPE: base = PREVIEW_SAND
+			elif id == TILE_SNOW_SLOPE: base = PREVIEW_SNOW
+			elif id == TILE_ROCKY_RAMP: base = PREVIEW_GRAVEL
+			var shade := lerpf(0.75, 1.15, 1.0 - local.y)
+			var arrow := 1.0 - smoothstep(0.0, 0.05, absf(local.y - (0.35 + absf(local.x - 0.5) * 0.7)))
+			if local.x < 0.2 or local.x > 0.8:
+				arrow = 0.0
+			var arrow_col := Color(0.18, 0.22, 0.28) if id == TILE_SNOW_SLOPE else Color.WHITE
+			return (base * shade).lerp(arrow_col, arrow * 0.80)
+		TILE_SLOPE_OUTER:
+			var h := (1.0 - local.x) * (1.0 - local.y)
+			return PREVIEW_GRASS.lerp(Color(0.55, 0.82, 0.45), h) * lerpf(0.76, 1.18, h)
+		TILE_SLOPE_INNER:
+			var h := 1.0 - local.x * local.y
+			return PREVIEW_GRASS.lerp(Color(0.55, 0.82, 0.45), h) * lerpf(0.76, 1.18, h)
+		TILE_HALF_TERRACE:
+			if local.x < 0.12 or local.x > 0.88 or local.y < 0.12 or local.y > 0.88:
+				return PREVIEW_COBBLE.darkened(0.12)
+			return PREVIEW_GRASS.lightened(0.08)
+		TILE_HALF_SLOPE:
+			var shade := lerpf(0.84, 1.08, 1.0 - local.y)
+			var bar := 1.0 if absf(local.y - 0.5) < 0.06 and local.x > 0.25 and local.x < 0.75 else 0.0
+			return (PREVIEW_GRASS * shade).lerp(Color.WHITE, bar * 0.7)
+		TILE_STONE_STAIRS:
+			var step_line := 1.0 if fposmod(local.y * 5.0, 1.0) >= 0.18 else 0.0
+			var col := PREVIEW_COBBLE * lerpf(0.78, 1.12, 1.0 - local.y)
+			return col.darkened((1.0 - step_line) * 0.35)
+		TILE_WOOD_STAIRS:
+			var step_line := 1.0 if fposmod(local.y * 5.0, 1.0) >= 0.18 else 0.0
+			var col := PREVIEW_WOOD * lerpf(0.78, 1.15, 1.0 - local.y)
+			return col.darkened((1.0 - step_line) * 0.38)
+		TILE_WOOD_BRIDGE:
+			if local.x > 0.14 and local.x < 0.86:
+				var seam := 1.0 if fposmod(local.y * 8.0, 1.0) >= 0.14 else 0.0
+				return PREVIEW_WOOD.darkened((1.0 - seam) * 0.4)
+			return PREVIEW_WATER
+		TILE_STONE_BRIDGE:
+			if local.x > 0.12 and local.x < 0.88:
+				if local.x < 0.22 or local.x > 0.78:
+					return PREVIEW_COBBLE.lightened(0.14)
+				return PREVIEW_COBBLE
+			return PREVIEW_WATER
+		TILE_WOOD_DOCK:
+			var seam := 1.0 if fposmod(local.y * 8.0, 1.0) >= 0.12 else 0.0
+			var corner := (local.x < 0.16 or local.x > 0.84) and (local.y < 0.16 or local.y > 0.84)
+			if corner:
+				return PREVIEW_WOOD.darkened(0.35)
+			return PREVIEW_WOOD.lightened(0.08).darkened((1.0 - seam) * 0.3)
+		TILE_STONE_WALL:
+			if local.y < 0.28:
+				return PREVIEW_COBBLE.darkened(0.08)
+			return PREVIEW_GRASS
+		TILE_STONE_WALL_CORNER:
+			if local.y < 0.28 or local.x < 0.28:
+				return PREVIEW_COBBLE.darkened(0.08)
+			return PREVIEW_GRASS
+		TILE_WOOD_FENCE:
+			if local.y > 0.08 and local.y < 0.26:
+				return PREVIEW_WOOD
+			return PREVIEW_GRASS
+		TILE_CLIFF_STRAIGHT:
+			if local.y < 0.30: return PREVIEW_GRASS.lightened(0.12)
+			elif local.y < 0.72: return PREVIEW_ROCK
+			return PREVIEW_GRASS.darkened(0.15)
+		TILE_CLIFF_CURVED_OUTER:
+			var d := local.length()
+			if d < 0.45: return PREVIEW_GRASS.lightened(0.12)
+			elif d < 0.82: return PREVIEW_ROCK
+			return PREVIEW_GRASS.darkened(0.15)
+		TILE_CLIFF_CURVED_INNER:
+			var d := local.distance_to(Vector2(1.0, 1.0))
+			if d > 0.78: return PREVIEW_GRASS.lightened(0.12)
+			elif d > 0.42: return PREVIEW_ROCK
+			return PREVIEW_GRASS.darkened(0.15)
+		TILE_CLIFF_WATERFALL:
+			if absf(local.x - 0.5) < 0.24:
+				var cascade := sin(local.y * 28.0) * 0.5 + 0.5
+				return PREVIEW_WATER.lerp(Color.WHITE, cascade * 0.65)
+			elif local.y < 0.30: return PREVIEW_GRASS.lightened(0.12)
+			elif local.y < 0.72: return PREVIEW_ROCK
+			return PREVIEW_GRASS.darkened(0.15)
+		_:
+			return PREVIEW_GRASS
+
+# --- Terrain ID Map, Tear-Free Cliff Edge Mask & Volume Rebuilder ---
+
+func _edge_is_full_dropoff(self_y: float, top: Dictionary, neigh_xz: Vector2i, p_a: Vector2, p_mid: Vector2, p_b: Vector2) -> bool:
+	# Only bevel a flat tile edge when ALL 3 sample points along the neighbor's shared edge
+	# sit lower than self_y. Prevents the 22cm bevel tear where a slope/stair meets a plateau!
+	if not top.has(neigh_xz):
+		return (self_y - collision_base) >= 0.08
+	var n_cell: Vector3i = top[neigh_xz]
+	var n_id := get_cell_item(n_cell)
+	# Do not bevel into a bridge/dock at same floor
+	if is_bridge_or_dock(n_id) and absf(map_to_local(n_cell).y - self_y) < 0.25:
+		return false
+	var ha := _cell_world_height_at(n_cell, p_a)
+	var hm := _cell_world_height_at(n_cell, p_mid)
+	var hb := _cell_world_height_at(n_cell, p_b)
+	return (self_y - ha >= 0.08) and (self_y - hm >= 0.08) and (self_y - hb >= 0.08)
+
+func _compute_flat_cliff_mask(cell: Vector3i, top: Dictionary) -> int:
+	var id := get_cell_item(cell)
+	if not is_flat_bevelable(id):
+		return 0
+	var xz := Vector2i(cell.x, cell.z)
+	var self_y := map_to_local(cell).y
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var mask := 0
+	# Bit 0: West (-X) -> neighbor's East edge (+hx)
+	if _edge_is_full_dropoff(self_y, top, xz + Vector2i(-1, 0), Vector2(hx, -hz), Vector2(hx, 0.0), Vector2(hx, hz)):
+		mask |= 1
+	# Bit 1: East (+X) -> neighbor's West edge (-hx)
+	if _edge_is_full_dropoff(self_y, top, xz + Vector2i(1, 0), Vector2(-hx, -hz), Vector2(-hx, 0.0), Vector2(-hx, hz)):
+		mask |= 2
+	# Bit 2: North (-Z) -> neighbor's South edge (+hz)
+	if _edge_is_full_dropoff(self_y, top, xz + Vector2i(0, -1), Vector2(-hx, hz), Vector2(0.0, hz), Vector2(hx, hz)):
+		mask |= 4
+	# Bit 3: South (+Z) -> neighbor's North edge (-hz)
+	if _edge_is_full_dropoff(self_y, top, xz + Vector2i(0, 1), Vector2(-hx, -hz), Vector2(0.0, -hz), Vector2(hx, -hz)):
+		mask |= 8
+	return mask
+
+func _surface_cells(cells: Array) -> Dictionary:
+	# Highest non-bridge terrain cell per (x, z), falling back to bridge/dock if alone in column
+	var top: Dictionary = {}
+	for cell in cells:
+		var key := Vector2i(cell.x, cell.z)
+		if not top.has(key):
+			top[key] = cell
+			continue
+		var cur: Vector3i = top[key]
+		var cur_is_bd := is_bridge_or_dock(get_cell_item(cur))
+		var new_is_bd := is_bridge_or_dock(get_cell_item(cell))
+		if cur_is_bd and not new_is_bd:
+			top[key] = cell
+		elif not cur_is_bd and new_is_bd:
+			continue
+		elif cell.y > cur.y:
+			top[key] = cell
+	return top
 
 func _rebuild_id_map() -> void:
 	var cells := get_used_cells()
@@ -364,19 +1625,28 @@ func _rebuild_id_map() -> void:
 			max_z = maxi(max_z, cell.z)
 	var w := maxi(1, max_x - min_x + 1)
 	var h := maxi(1, max_z - min_z + 1)
-	var img := Image.create(w, h, false, Image.FORMAT_RGB8)
-	img.fill(Color(1.0, 0.0, 0.0))
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(1.0, 0.0, 0.0, 0.0))
+
 	var top := _surface_cells(cells)
 	for key in top.keys():
 		var cell: Vector3i = top[key]
 		var id := get_cell_item(cell)
 		if id < 0 or id >= NAMES.size():
 			continue
+		var rot := _get_cell_rot(cell)
+		var cliff_mask := _compute_flat_cliff_mask(cell, top)
 		img.set_pixel(
 			cell.x - min_x,
 			cell.z - min_z,
-			Color(float(id) / 255.0, float(cell.y + 128) / 255.0, 0.0)
+			Color(
+				float(id) / 255.0,
+				float(cell.y + 128) / 255.0,
+				float(rot) / 255.0,
+				float(cliff_mask) / 255.0
+			)
 		)
+
 	_id_tex = ImageTexture.create_from_image(img)
 	if _material != null:
 		var origin := to_global(Vector3(float(min_x) * CELL, 0.0, float(min_z) * CELL))
@@ -384,21 +1654,11 @@ func _rebuild_id_map() -> void:
 		_material.set_shader_parameter("map_origin", Vector2(origin.x, origin.z))
 		_material.set_shader_parameter("cell_size", CELL)
 		_material.set_shader_parameter("elevation_step", cell_size.y)
-	_rebuild_volume(cells)
-	_last_hash = _cells_hash()
 
-func _surface_cells(cells: Array) -> Dictionary:
-	var top: Dictionary = {}
-	for cell in cells:
-		var key := Vector2i(cell.x, cell.z)
-		if not top.has(key) or cell.y > (top[key] as Vector3i).y:
-			top[key] = cell
-	return top
-
-func _rebuild_volume(cells: Array) -> void:
-	var top := _surface_cells(cells)
-	_rebuild_columns(top)
+	_rebuild_columns(cells, top)
 	_rebuild_cliffs(top)
+	_rebuild_bridge_water(cells, top)
+	_last_hash = _cells_hash()
 
 func _height_body() -> StaticBody3D:
 	var body := get_node_or_null("_HeightCollision") as StaticBody3D
@@ -410,27 +1670,196 @@ func _height_body() -> StaticBody3D:
 		add_child(body, false, Node.INTERNAL_MODE_BACK)
 	return body
 
-func _rebuild_columns(top: Dictionary) -> void:
+func _rebuild_columns(cells: Array, top: Dictionary) -> void:
 	var body := _height_body()
 	for child in body.get_children():
 		child.queue_free()
-	if top.is_empty():
+	if cells.is_empty():
 		return
+
 	var min_top := INF
-	for cell in top.values():
+	for cell in cells:
 		min_top = minf(min_top, map_to_local(cell).y)
 	var base := minf(collision_base, min_top - cell_size.y)
-	for cell in top.values():
-		var origin := map_to_local(cell)
-		var col_h := origin.y - base
-		if col_h < 0.05:
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+
+	for cell in cells:
+		var key := Vector2i(cell.x, cell.z)
+		var id := get_cell_item(cell)
+		if id < 0 or id >= NAMES.size():
 			continue
-		var box := BoxShape3D.new()
-		box.size = Vector3(CELL, col_h, CELL)
-		var shape := CollisionShape3D.new()
-		shape.shape = box
-		shape.position = Vector3(origin.x, base + col_h * 0.5, origin.z)
-		body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+		var is_top_terrain: bool = (top.get(key) == cell)
+		if not is_top_terrain and not is_bridge_or_dock(id):
+			continue
+
+		var origin := map_to_local(cell)
+		var rot := _get_cell_rot(cell)
+
+		if id == TILE_WOOD_BRIDGE or id == TILE_STONE_BRIDGE:
+			var arch_h := 0.20 if id == TILE_WOOD_BRIDGE else 0.24
+			# Walkable arched bridge deck hull (thin enough to allow walking/water below if elevated!)
+			var pts := PackedVector3Array([
+				Vector3(-hx * 0.85, -0.18, -hz),
+				Vector3(hx * 0.85, -0.18, -hz),
+				Vector3(hx * 0.85, -0.18, hz),
+				Vector3(-hx * 0.85, -0.18, hz),
+				Vector3(-hx * 0.85, 0.03, -hz),
+				Vector3(hx * 0.85, 0.03, -hz),
+				Vector3(hx * 0.85, 0.03, hz),
+				Vector3(-hx * 0.85, 0.03, hz),
+				Vector3(-hx * 0.85, arch_h, 0.0),
+				Vector3(hx * 0.85, arch_h, 0.0),
+			])
+			var conv := ConvexPolygonShape3D.new()
+			conv.points = pts
+			var shape := CollisionShape3D.new()
+			shape.shape = conv
+			shape.position = origin
+			shape.basis = _basis_for_rot(rot)
+			body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+		elif id == TILE_WOOD_DOCK:
+			var box := BoxShape3D.new()
+			box.size = Vector3(CELL, 0.24, CELL)
+			var shape := CollisionShape3D.new()
+			shape.shape = box
+			shape.position = origin + Vector3(0.0, -0.06, 0.0)
+			body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+		elif id == TILE_HALF_TERRACE:
+			var col_h := (origin.y + 0.5) - base
+			if col_h >= 0.05:
+				var box := BoxShape3D.new()
+				box.size = Vector3(CELL, col_h, CELL)
+				var shape := CollisionShape3D.new()
+				shape.shape = box
+				shape.position = Vector3(origin.x, base + col_h * 0.5, origin.z)
+				body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+		elif id == TILE_STONE_WALL or id == TILE_STONE_WALL_CORNER or id == TILE_WOOD_FENCE:
+			# Ground base
+			var col_h := origin.y - base
+			if col_h >= 0.05:
+				var box := BoxShape3D.new()
+				box.size = Vector3(CELL, col_h, CELL)
+				var shape := CollisionShape3D.new()
+				shape.shape = box
+				shape.position = Vector3(origin.x, base + col_h * 0.5, origin.z)
+				body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+			# Wall / Fence barrier collision along North edge (and West for corner)
+			var wall_t := 0.22 if id == TILE_WOOD_FENCE else 0.38
+			var wall_h := 0.72
+			var b := _basis_for_rot(rot)
+			var wbox := BoxShape3D.new()
+			wbox.size = Vector3(CELL, wall_h, wall_t)
+			var wshape := CollisionShape3D.new()
+			wshape.shape = wbox
+			wshape.basis = b
+			wshape.position = origin + b * Vector3(0.0, wall_h * 0.5, -hz + wall_t * 0.5)
+			body.add_child(wshape, false, Node.INTERNAL_MODE_BACK)
+			if id == TILE_STONE_WALL_CORNER:
+				var wbox2 := BoxShape3D.new()
+				wbox2.size = Vector3(wall_t, wall_h, CELL)
+				var wshape2 := CollisionShape3D.new()
+				wshape2.shape = wbox2
+				wshape2.basis = b
+				wshape2.position = origin + b * Vector3(-hx + wall_t * 0.5, wall_h * 0.5, 0.0)
+				body.add_child(wshape2, false, Node.INTERNAL_MODE_BACK)
+		elif id == TILE_STREAM_CHANNEL or is_heightfield_slope_or_cliff(id):
+			var pts := PackedVector3Array([
+				Vector3(-hx, base - origin.y, -hz),
+				Vector3(hx, base - origin.y, -hz),
+				Vector3(hx, base - origin.y, hz),
+				Vector3(-hx, base - origin.y, hz),
+			])
+			var grid_n := 4
+			for iz in range(grid_n + 1):
+				var v := float(iz) / float(grid_n)
+				for ix in range(grid_n + 1):
+					var u := float(ix) / float(grid_n)
+					var h_val := _mesh_height_uv(id, u, v)
+					if id == TILE_STONE_STAIRS or id == TILE_WOOD_STAIRS:
+						h_val = 1.0 - v
+					pts.append(Vector3((u - 0.5) * CELL, h_val, (v - 0.5) * CELL))
+			var conv := ConvexPolygonShape3D.new()
+			conv.points = pts
+			var shape := CollisionShape3D.new()
+			shape.shape = conv
+			shape.position = origin
+			shape.basis = _basis_for_rot(rot)
+			body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+		else:
+			var surface_offset := 0.0
+			if id == TERRAIN_SHALLOW_WATER or id == TERRAIN_LILY_POND:
+				surface_offset = -0.22
+			elif id == TERRAIN_DEEP_WATER:
+				surface_offset = -0.48
+			var col_h := (origin.y + surface_offset) - base
+			if col_h < 0.05:
+				continue
+			var box := BoxShape3D.new()
+			box.size = Vector3(CELL, col_h, CELL)
+			var shape := CollisionShape3D.new()
+			shape.shape = box
+			shape.position = Vector3(origin.x, base + col_h * 0.5, origin.z)
+			body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+
+func _rebuild_bridge_water(cells: Array, top: Dictionary) -> void:
+	var mesh_inst := get_node_or_null("_BridgeWater") as MeshInstance3D
+	if mesh_inst == null:
+		mesh_inst = MeshInstance3D.new()
+		mesh_inst.name = "_BridgeWater"
+		mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mesh_inst, false, Node.INTERNAL_MODE_BACK)
+
+	# Count cells per (x, z) so we know when a bridge has NO underlying tile in its column
+	var col_counts: Dictionary = {}
+	for c in cells:
+		var k := Vector2i(c.x, c.z)
+		col_counts[k] = int(col_counts.get(k, 0)) + 1
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var has_any := false
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var id_r := float(TERRAIN_SHALLOW_WATER) / 255.0
+
+	for cell in cells:
+		var id := get_cell_item(cell)
+		if not is_bridge_or_dock(id):
+			continue
+		var xz := Vector2i(cell.x, cell.z)
+		if int(col_counts.get(xz, 0)) > 1:
+			# Already has a real water/ground cell underneath in this column!
+			continue
+		var needs_water := (id == TILE_WOOD_DOCK)
+		if not needs_water:
+			# Emit water under standalone bridge ONLY when adjacent to water/stream/dock/bridge at same floor
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if top.has(xz + d):
+					var nb: Vector3i = top[xz + d]
+					var nb_id := get_cell_item(nb)
+					if nb.y == cell.y and (is_water_tile(nb_id) or nb_id == TILE_STREAM_CHANNEL or is_bridge_or_dock(nb_id)):
+						needs_water = true
+						break
+		if not needs_water:
+			continue
+		has_any = true
+		var o := map_to_local(cell)
+		var wy := o.y + WATER_SURFACE_Y
+		_emit_quad(
+			st,
+			Vector3(o.x - hx, wy, o.z - hz), Vector3(o.x + hx, wy, o.z - hz),
+			Vector3(o.x + hx, wy, o.z + hz), Vector3(o.x - hx, wy, o.z + hz),
+			Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP,
+			Color(id_r, 0.0, 0.0, 0.0), Color(id_r, 0.0, 1.0, 0.0),
+			Color(id_r, 0.0, 1.0, 1.0), Color(id_r, 0.0, 0.0, 1.0)
+		)
+
+	if has_any:
+		mesh_inst.mesh = st.commit()
+		mesh_inst.material_override = _material
+	else:
+		mesh_inst.mesh = null
 
 func _rebuild_cliffs(top: Dictionary) -> void:
 	var mesh_inst := get_node_or_null("_Cliffs") as MeshInstance3D
@@ -442,6 +1871,7 @@ func _rebuild_cliffs(top: Dictionary) -> void:
 	if top.is_empty():
 		mesh_inst.mesh = null
 		return
+
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
@@ -451,130 +1881,229 @@ func _rebuild_cliffs(top: Dictionary) -> void:
 	for key in top.keys():
 		var xz: Vector2i = key
 		var cell: Vector3i = top[xz]
+		var id := get_cell_item(cell)
+		# Bridges & Docks never generate solid rock cliff skirts underneath!
+		if is_bridge_or_dock(id):
+			continue
 		var origin := map_to_local(cell)
 		var top_y := origin.y
+		var rim_col := _biome_rim_tint(id)
 
-		var n_east: float = map_to_local(top[xz + Vector2i(1, 0)]).y if top.has(xz + Vector2i(1, 0)) else collision_base
-		var n_west: float = map_to_local(top[xz + Vector2i(-1, 0)]).y if top.has(xz + Vector2i(-1, 0)) else collision_base
-		var n_north: float = map_to_local(top[xz + Vector2i(0, -1)]).y if top.has(xz + Vector2i(0, -1)) else collision_base
-		var n_south: float = map_to_local(top[xz + Vector2i(0, 1)]).y if top.has(xz + Vector2i(0, 1)) else collision_base
+		if is_heightfield_slope_or_cliff(id) or id == TILE_STREAM_CHANNEL:
+			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(1, 0), Vector2(hx, -hz), Vector2(hx, hz), Vector2(-hx, -hz), Vector2(-hx, hz), Vector3(1, 0, 0), 0.0, rim_col)
+			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(-1, 0), Vector2(-hx, hz), Vector2(-hx, -hz), Vector2(hx, hz), Vector2(hx, -hz), Vector3(-1, 0, 0), 0.0, rim_col)
+			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(0, 1), Vector2(hx, hz), Vector2(-hx, hz), Vector2(hx, -hz), Vector2(-hx, -hz), Vector3(0, 0, 1), 0.0, rim_col)
+			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(0, -1), Vector2(-hx, -hz), Vector2(hx, -hz), Vector2(-hx, hz), Vector2(hx, hz), Vector3(0, 0, -1), 0.0, rim_col)
+			continue
 
-		var is_cliff_e := (top_y - n_east >= 0.05)
-		var is_cliff_w := (top_y - n_west >= 0.05)
-		var is_cliff_n := (top_y - n_north >= 0.05)
-		var is_cliff_s := (top_y - n_south >= 0.05)
+		if is_water_tile(id):
+			# Water tiles only generate cliff skirt on outer map boundary or deep dropoffs
+			var wy := top_y + WATER_SURFACE_Y
+			for dir_info in [
+				[Vector2i(1, 0), Vector2(origin.x + hx, origin.z - hz), Vector2(origin.x + hx, origin.z + hz), Vector3(1, 0, 0)],
+				[Vector2i(-1, 0), Vector2(origin.x - hx, origin.z + hz), Vector2(origin.x - hx, origin.z - hz), Vector3(-1, 0, 0)],
+				[Vector2i(0, 1), Vector2(origin.x + hx, origin.z + hz), Vector2(origin.x - hx, origin.z + hz), Vector3(0, 0, 1)],
+				[Vector2i(0, -1), Vector2(origin.x - hx, origin.z - hz), Vector2(origin.x + hx, origin.z - hz), Vector3(0, 0, -1)],
+			]:
+				var nxz: Vector2i = xz + (dir_info[0] as Vector2i)
+				var ny := _cell_world_height_at(top[nxz], Vector2.ZERO) if top.has(nxz) else collision_base
+				if wy - ny >= 0.35:
+					_add_cliff_wall_quad(st, dir_info[1], dir_info[2], ny, ny, wy, wy, dir_info[3], rim_col)
+			continue
 
-		var r_eff_e := minf(bevel_radius, (top_y - n_east) * 0.7) if is_cliff_e else 0.0
-		var r_eff_w := minf(bevel_radius, (top_y - n_west) * 0.7) if is_cliff_w else 0.0
-		var r_eff_n := minf(bevel_radius, (top_y - n_north) * 0.7) if is_cliff_n else 0.0
-		var r_eff_s := minf(bevel_radius, (top_y - n_south) * 0.7) if is_cliff_s else 0.0
+		# Flat ground tiles: use exact same 3-point bevel mask as vertex shader -> ZERO tears!
+		var mask := _compute_flat_cliff_mask(cell, top)
+		var bevel_w := (mask & 1) != 0
+		var bevel_e := (mask & 2) != 0
+		var bevel_n := (mask & 4) != 0
+		var bevel_s := (mask & 8) != 0
 
-		# Straight cliff walls
-		if is_cliff_e:
-			var z_start := (origin.z - hz + bevel_radius) if is_cliff_n else (origin.z - hz)
-			var z_end := (origin.z + hz - bevel_radius) if is_cliff_s else (origin.z + hz)
+		var has_e := top.has(xz + Vector2i(1, 0))
+		var has_w := top.has(xz + Vector2i(-1, 0))
+		var has_n := top.has(xz + Vector2i(0, -1))
+		var has_s := top.has(xz + Vector2i(0, 1))
+
+		var n_east := _cell_world_height_at(top[xz + Vector2i(1, 0)], Vector2(-hx, 0.0)) if has_e else collision_base
+		var n_west := _cell_world_height_at(top[xz + Vector2i(-1, 0)], Vector2(hx, 0.0)) if has_w else collision_base
+		var n_north := _cell_world_height_at(top[xz + Vector2i(0, -1)], Vector2(0.0, hz)) if has_n else collision_base
+		var n_south := _cell_world_height_at(top[xz + Vector2i(0, 1)], Vector2(0.0, -hz)) if has_s else collision_base
+
+		# Skip rock wall on gentle 0.18m water shore banks (the curved bevel covers it cleanly!)
+		var wall_e := bevel_e and (top_y - n_east >= 0.28)
+		var wall_w := bevel_w and (top_y - n_west >= 0.28)
+		var wall_n := bevel_n and (top_y - n_north >= 0.28)
+		var wall_s := bevel_s and (top_y - n_south >= 0.28)
+
+		# East edge (+X)
+		if has_e and (is_heightfield_slope_or_cliff(get_cell_item(top[xz + Vector2i(1, 0)])) or get_cell_item(top[xz + Vector2i(1, 0)]) == TILE_STREAM_CHANNEL):
+			var drop_e := bevel_radius if bevel_e else 0.0
+			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(1, 0), Vector2(hx, -hz), Vector2(hx, hz), Vector2(-hx, -hz), Vector2(-hx, hz), Vector3(1, 0, 0), drop_e, rim_col)
+		elif wall_e:
+			var z_start := (origin.z - hz + bevel_radius) if bevel_n else (origin.z - hz)
+			var z_end := (origin.z + hz - bevel_radius) if bevel_s else (origin.z + hz)
 			if z_end > z_start:
-				_add_cliff_wall_quad(st, Vector2(origin.x + hx, z_start), Vector2(origin.x + hx, z_end), n_east, top_y - r_eff_e, Vector3(1.0, 0.0, 0.0))
+				_add_cliff_wall_quad(st, Vector2(origin.x + hx, z_start), Vector2(origin.x + hx, z_end), n_east, n_east, top_y - bevel_radius, top_y - bevel_radius, Vector3(1.0, 0.0, 0.0), rim_col)
 
-		if is_cliff_w:
-			var z_start := (origin.z - hz + bevel_radius) if is_cliff_n else (origin.z - hz)
-			var z_end := (origin.z + hz - bevel_radius) if is_cliff_s else (origin.z + hz)
+		# West edge (-X)
+		if has_w and (is_heightfield_slope_or_cliff(get_cell_item(top[xz + Vector2i(-1, 0)])) or get_cell_item(top[xz + Vector2i(-1, 0)]) == TILE_STREAM_CHANNEL):
+			var drop_w := bevel_radius if bevel_w else 0.0
+			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(-1, 0), Vector2(-hx, hz), Vector2(-hx, -hz), Vector2(hx, hz), Vector2(hx, -hz), Vector3(-1, 0, 0), drop_w, rim_col)
+		elif wall_w:
+			var z_start := (origin.z - hz + bevel_radius) if bevel_n else (origin.z - hz)
+			var z_end := (origin.z + hz - bevel_radius) if bevel_s else (origin.z + hz)
 			if z_end > z_start:
-				_add_cliff_wall_quad(st, Vector2(origin.x - hx, z_end), Vector2(origin.x - hx, z_start), n_west, top_y - r_eff_w, Vector3(-1.0, 0.0, 0.0))
+				_add_cliff_wall_quad(st, Vector2(origin.x - hx, z_end), Vector2(origin.x - hx, z_start), n_west, n_west, top_y - bevel_radius, top_y - bevel_radius, Vector3(-1.0, 0.0, 0.0), rim_col)
 
-		if is_cliff_s:
-			var x_start := (origin.x - hx + bevel_radius) if is_cliff_w else (origin.x - hx)
-			var x_end := (origin.x + hx - bevel_radius) if is_cliff_e else (origin.x + hx)
+		# South edge (+Z)
+		if has_s and (is_heightfield_slope_or_cliff(get_cell_item(top[xz + Vector2i(0, 1)])) or get_cell_item(top[xz + Vector2i(0, 1)]) == TILE_STREAM_CHANNEL):
+			var drop_s := bevel_radius if bevel_s else 0.0
+			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(0, 1), Vector2(hx, hz), Vector2(-hx, hz), Vector2(hx, -hz), Vector2(-hx, -hz), Vector3(0, 0, 1), drop_s, rim_col)
+		elif wall_s:
+			var x_start := (origin.x - hx + bevel_radius) if bevel_w else (origin.x - hx)
+			var x_end := (origin.x + hx - bevel_radius) if bevel_e else (origin.x + hx)
 			if x_end > x_start:
-				_add_cliff_wall_quad(st, Vector2(x_end, origin.z + hz), Vector2(x_start, origin.z + hz), n_south, top_y - r_eff_s, Vector3(0.0, 0.0, 1.0))
+				_add_cliff_wall_quad(st, Vector2(x_end, origin.z + hz), Vector2(x_start, origin.z + hz), n_south, n_south, top_y - bevel_radius, top_y - bevel_radius, Vector3(0.0, 0.0, 1.0), rim_col)
 
-		if is_cliff_n:
-			var x_start := (origin.x - hx + bevel_radius) if is_cliff_w else (origin.x - hx)
-			var x_end := (origin.x + hx - bevel_radius) if is_cliff_e else (origin.x + hx)
+		# North edge (-Z)
+		if has_n and (is_heightfield_slope_or_cliff(get_cell_item(top[xz + Vector2i(0, -1)])) or get_cell_item(top[xz + Vector2i(0, -1)]) == TILE_STREAM_CHANNEL):
+			var drop_n := bevel_radius if bevel_n else 0.0
+			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(0, -1), Vector2(-hx, -hz), Vector2(hx, -hz), Vector2(-hx, hz), Vector2(hx, hz), Vector3(0, 0, -1), drop_n, rim_col)
+		elif wall_n:
+			var x_start := (origin.x - hx + bevel_radius) if bevel_w else (origin.x - hx)
+			var x_end := (origin.x + hx - bevel_radius) if bevel_e else (origin.x + hx)
 			if x_end > x_start:
-				_add_cliff_wall_quad(st, Vector2(x_start, origin.z - hz), Vector2(x_end, origin.z - hz), n_north, top_y - r_eff_n, Vector3(0.0, 0.0, -1.0))
+				_add_cliff_wall_quad(st, Vector2(x_start, origin.z - hz), Vector2(x_end, origin.z - hz), n_north, n_north, top_y - bevel_radius, top_y - bevel_radius, Vector3(0.0, 0.0, -1.0), rim_col)
 
-		# Convex corner arcs
-		if is_cliff_e and is_cliff_s:
+		# Rounded convex corner arcs on beveled plateaus
+		if wall_e and wall_s:
 			var center := Vector3(origin.x + hx - bevel_radius, 0.0, origin.z + hz - bevel_radius)
-			var n_se: float = map_to_local(top[xz + Vector2i(1, 1)]).y if top.has(xz + Vector2i(1, 1)) else collision_base
-			var bot_y := minf(n_east, minf(n_south, n_se))
-			var top_y_corner := top_y - minf(r_eff_e, r_eff_s)
-			_add_cliff_corner_arc(st, center, bevel_radius, 0.0, PI * 0.5, bot_y, top_y_corner, 4)
-
-		if is_cliff_e and is_cliff_n:
+			var n_se := _cell_world_height_at(top[xz + Vector2i(1, 1)], Vector2(-hx, -hz)) if top.has(xz + Vector2i(1, 1)) else collision_base
+			_add_cliff_corner_arc(st, center, bevel_radius, 0.0, PI * 0.5, minf(n_east, minf(n_south, n_se)), top_y - bevel_radius, 4, rim_col)
+		if wall_e and wall_n:
 			var center := Vector3(origin.x + hx - bevel_radius, 0.0, origin.z - hz + bevel_radius)
-			var n_ne: float = map_to_local(top[xz + Vector2i(1, -1)]).y if top.has(xz + Vector2i(1, -1)) else collision_base
-			var bot_y := minf(n_east, minf(n_north, n_ne))
-			var top_y_corner := top_y - minf(r_eff_e, r_eff_n)
-			_add_cliff_corner_arc(st, center, bevel_radius, -PI * 0.5, 0.0, bot_y, top_y_corner, 4)
-
-		if is_cliff_w and is_cliff_s:
+			var n_ne := _cell_world_height_at(top[xz + Vector2i(1, -1)], Vector2(-hx, hz)) if top.has(xz + Vector2i(1, -1)) else collision_base
+			_add_cliff_corner_arc(st, center, bevel_radius, -PI * 0.5, 0.0, minf(n_east, minf(n_north, n_ne)), top_y - bevel_radius, 4, rim_col)
+		if wall_w and wall_s:
 			var center := Vector3(origin.x - hx + bevel_radius, 0.0, origin.z + hz - bevel_radius)
-			var n_sw: float = map_to_local(top[xz + Vector2i(-1, 1)]).y if top.has(xz + Vector2i(-1, 1)) else collision_base
-			var bot_y := minf(n_west, minf(n_south, n_sw))
-			var top_y_corner := top_y - minf(r_eff_w, r_eff_s)
-			_add_cliff_corner_arc(st, center, bevel_radius, PI * 0.5, PI, bot_y, top_y_corner, 4)
-
-		if is_cliff_w and is_cliff_n:
+			var n_sw := _cell_world_height_at(top[xz + Vector2i(-1, 1)], Vector2(hx, -hz)) if top.has(xz + Vector2i(-1, 1)) else collision_base
+			_add_cliff_corner_arc(st, center, bevel_radius, PI * 0.5, PI, minf(n_west, minf(n_south, n_sw)), top_y - bevel_radius, 4, rim_col)
+		if wall_w and wall_n:
 			var center := Vector3(origin.x - hx + bevel_radius, 0.0, origin.z - hz + bevel_radius)
-			var n_nw: float = map_to_local(top[xz + Vector2i(-1, -1)]).y if top.has(xz + Vector2i(-1, -1)) else collision_base
-			var bot_y := minf(n_west, minf(n_north, n_nw))
-			var top_y_corner := top_y - minf(r_eff_w, r_eff_n)
-			_add_cliff_corner_arc(st, center, bevel_radius, PI, PI * 1.5, bot_y, top_y_corner, 4)
+			var n_nw := _cell_world_height_at(top[xz + Vector2i(-1, -1)], Vector2(hx, hz)) if top.has(xz + Vector2i(-1, -1)) else collision_base
+			_add_cliff_corner_arc(st, center, bevel_radius, PI, PI * 1.5, minf(n_west, minf(n_north, n_nw)), top_y - bevel_radius, 4, rim_col)
 
 	mesh_inst.mesh = st.commit()
 	mesh_inst.material_override = _cliff_mat()
+
+func _add_segmented_edge_cliff(
+	st: SurfaceTool,
+	cell: Vector3i,
+	top: Dictionary,
+	neigh_xz: Vector2i,
+	self_p0: Vector2,
+	self_p1: Vector2,
+	neigh_p0: Vector2,
+	neigh_p1: Vector2,
+	normal: Vector3,
+	top_bevel_drop: float,
+	rim_col: Color
+) -> void:
+	var origin := map_to_local(cell)
+	var self_id := get_cell_item(cell)
+	var center_xz := Vector2(origin.x, origin.z)
+	var has_n := top.has(neigh_xz)
+	var n_cell: Vector3i = top[neigh_xz] if has_n else Vector3i.ZERO
+	var segs := 8
+	for i in segs:
+		var t0 := float(i) / float(segs)
+		var t1 := float(i + 1) / float(segs)
+		var sp0 := self_p0.lerp(self_p1, t0)
+		var sp1 := self_p0.lerp(self_p1, t1)
+		var np0 := neigh_p0.lerp(neigh_p1, t0)
+		var np1 := neigh_p0.lerp(neigh_p1, t1)
+
+		var y_top0 := _cell_world_height_at(cell, sp0) - top_bevel_drop
+		var y_top1 := _cell_world_height_at(cell, sp1) - top_bevel_drop
+		# Stairs already build their own curbs/stringers/back above origin.y — only generate
+		# foundation cliff walls BELOW origin.y so _Cliffs never Z-fights with stair geometry!
+		if self_id == TILE_STONE_STAIRS or self_id == TILE_WOOD_STAIRS:
+			y_top0 = origin.y
+			y_top1 = origin.y
+		elif self_id == TILE_HALF_TERRACE:
+			# Stop rock cliff cleanly below the stone coping lip (0.40..0.505)
+			y_top0 = origin.y + 0.40
+			y_top1 = origin.y + 0.40
+		var y_bot0 := _cell_world_height_at(n_cell, np0) if has_n else collision_base
+		var y_bot1 := _cell_world_height_at(n_cell, np1) if has_n else collision_base
+
+		if maxf(y_top0 - y_bot0, y_top1 - y_bot1) > 0.03:
+			_add_cliff_wall_quad(
+				st,
+				center_xz + sp0,
+				center_xz + sp1,
+				minf(y_bot0, y_top0),
+				minf(y_bot1, y_top1),
+				y_top0,
+				y_top1,
+				normal,
+				rim_col
+			)
 
 func _add_cliff_wall_quad(
 	st: SurfaceTool,
 	p0: Vector2,
 	p1: Vector2,
-	y0: float,
-	y1: float,
-	normal: Vector3
+	y0_a: float,
+	y0_b: float,
+	y1_a: float,
+	y1_b: float,
+	normal: Vector3,
+	rim_col: Color
 ) -> void:
-	if y1 - y0 < 0.02:
+	if maxf(y1_a - y0_a, y1_b - y0_b) < 0.02:
 		return
-	var a := Vector3(p0.x, y0, p0.y)
-	var b := Vector3(p1.x, y0, p1.y)
-	var c := Vector3(p1.x, y1, p1.y)
-	var d := Vector3(p0.x, y1, p0.y)
+	var a := Vector3(p0.x, y0_a, p0.y)
+	var b := Vector3(p1.x, y0_b, p1.y)
+	var c := Vector3(p1.x, y1_b, p1.y)
+	var d := Vector3(p0.x, y1_a, p0.y)
 
-	var uv_scale := cliff_uv_scale
 	var u_a := a.x + a.z
 	var u_b := b.x + b.z
 
-	# Triangle 1: a -> b -> c
 	st.set_normal(normal)
-	st.set_uv(Vector2(u_a, -a.y) * uv_scale)
-	st.set_uv2(Vector2(y1 - a.y, 0.0))
+	st.set_color(rim_col)
+	st.set_uv(Vector2(u_a, -a.y) * cliff_uv_scale)
+	st.set_uv2(Vector2(y1_a - a.y, a.y - y0_a))
 	st.add_vertex(a)
 
 	st.set_normal(normal)
-	st.set_uv(Vector2(u_b, -b.y) * uv_scale)
-	st.set_uv2(Vector2(y1 - b.y, 0.0))
+	st.set_color(rim_col)
+	st.set_uv(Vector2(u_b, -b.y) * cliff_uv_scale)
+	st.set_uv2(Vector2(y1_b - b.y, b.y - y0_b))
 	st.add_vertex(b)
 
 	st.set_normal(normal)
-	st.set_uv(Vector2(u_b, -c.y) * uv_scale)
-	st.set_uv2(Vector2(y1 - c.y, 0.0))
+	st.set_color(rim_col)
+	st.set_uv(Vector2(u_b, -c.y) * cliff_uv_scale)
+	st.set_uv2(Vector2(0.0, c.y - y0_b))
 	st.add_vertex(c)
 
-	# Triangle 2: a -> c -> d
 	st.set_normal(normal)
-	st.set_uv(Vector2(u_a, -a.y) * uv_scale)
-	st.set_uv2(Vector2(y1 - a.y, 0.0))
+	st.set_color(rim_col)
+	st.set_uv(Vector2(u_a, -a.y) * cliff_uv_scale)
+	st.set_uv2(Vector2(y1_a - a.y, a.y - y0_a))
 	st.add_vertex(a)
 
 	st.set_normal(normal)
-	st.set_uv(Vector2(u_b, -c.y) * uv_scale)
-	st.set_uv2(Vector2(y1 - c.y, 0.0))
+	st.set_color(rim_col)
+	st.set_uv(Vector2(u_b, -c.y) * cliff_uv_scale)
+	st.set_uv2(Vector2(0.0, c.y - y0_b))
 	st.add_vertex(c)
 
 	st.set_normal(normal)
-	st.set_uv(Vector2(u_a, -d.y) * uv_scale)
-	st.set_uv2(Vector2(y1 - d.y, 0.0))
+	st.set_color(rim_col)
+	st.set_uv(Vector2(u_a, -d.y) * cliff_uv_scale)
+	st.set_uv2(Vector2(0.0, d.y - y0_a))
 	st.add_vertex(d)
 
 func _add_cliff_corner_arc(
@@ -585,16 +2114,16 @@ func _add_cliff_corner_arc(
 	end_angle: float,
 	y0: float,
 	y1: float,
-	segments: int = 4
+	segments: int,
+	rim_col: Color
 ) -> void:
 	if y1 - y0 < 0.02:
 		return
 	var da := (end_angle - start_angle) / float(segments)
-	var uv_scale := cliff_uv_scale
+	var h_span := y1 - y0
 	for i in segments:
 		var a0 := start_angle + float(i) * da
 		var a1 := start_angle + float(i + 1) * da
-
 		var cos0 := cos(a0)
 		var sin0 := sin(a0)
 		var cos1 := cos(a1)
@@ -607,44 +2136,47 @@ func _add_cliff_corner_arc(
 
 		var n0 := Vector3(cos0, 0.0, sin0)
 		var n1 := Vector3(cos1, 0.0, sin1)
-
 		var u0 := p0_bot.x + p0_bot.z
 		var u1 := p1_bot.x + p1_bot.z
 
-		# Triangle 1: p0_bot -> p1_bot -> p1_top
 		st.set_normal(n0)
-		st.set_uv(Vector2(u0, -p0_bot.y) * uv_scale)
-		st.set_uv2(Vector2(y1 - p0_bot.y, 0.0))
+		st.set_color(rim_col)
+		st.set_uv(Vector2(u0, -p0_bot.y) * cliff_uv_scale)
+		st.set_uv2(Vector2(h_span, 0.0))
 		st.add_vertex(p0_bot)
 
 		st.set_normal(n1)
-		st.set_uv(Vector2(u1, -p1_bot.y) * uv_scale)
-		st.set_uv2(Vector2(y1 - p1_bot.y, 0.0))
+		st.set_color(rim_col)
+		st.set_uv(Vector2(u1, -p1_bot.y) * cliff_uv_scale)
+		st.set_uv2(Vector2(h_span, 0.0))
 		st.add_vertex(p1_bot)
 
 		st.set_normal(n1)
-		st.set_uv(Vector2(u1, -p1_top.y) * uv_scale)
-		st.set_uv2(Vector2(y1 - p1_top.y, 0.0))
+		st.set_color(rim_col)
+		st.set_uv(Vector2(u1, -p1_top.y) * cliff_uv_scale)
+		st.set_uv2(Vector2(0.0, h_span))
 		st.add_vertex(p1_top)
 
-		# Triangle 2: p0_bot -> p1_top -> p0_top
 		st.set_normal(n0)
-		st.set_uv(Vector2(u0, -p0_bot.y) * uv_scale)
-		st.set_uv2(Vector2(y1 - p0_bot.y, 0.0))
+		st.set_color(rim_col)
+		st.set_uv(Vector2(u0, -p0_bot.y) * cliff_uv_scale)
+		st.set_uv2(Vector2(h_span, 0.0))
 		st.add_vertex(p0_bot)
 
 		st.set_normal(n1)
-		st.set_uv(Vector2(u1, -p1_top.y) * uv_scale)
-		st.set_uv2(Vector2(y1 - p1_top.y, 0.0))
+		st.set_color(rim_col)
+		st.set_uv(Vector2(u1, -p1_top.y) * cliff_uv_scale)
+		st.set_uv2(Vector2(0.0, h_span))
 		st.add_vertex(p1_top)
 
 		st.set_normal(n0)
-		st.set_uv(Vector2(u0, -p0_top.y) * uv_scale)
-		st.set_uv2(Vector2(y1 - p0_top.y, 0.0))
+		st.set_color(rim_col)
+		st.set_uv(Vector2(u0, -p0_top.y) * cliff_uv_scale)
+		st.set_uv2(Vector2(0.0, h_span))
 		st.add_vertex(p0_top)
 
 func _cliff_mat() -> ShaderMaterial:
-	if _cliff_material == null or not (_cliff_material is ShaderMaterial):
+	if _cliff_material == null:
 		var mat := ShaderMaterial.new()
 		mat.shader = load(CLIFF_SHADER_PATH)
 		mat.set_shader_parameter("tex_rock_albedo", _load_tex(ROCK_TEX_PATH))
@@ -652,17 +2184,17 @@ func _cliff_mat() -> ShaderMaterial:
 		mat.set_shader_parameter("tex_rock_roughness", _load_tex(ROCK_ROUGH_PATH))
 		mat.set_shader_parameter("tex_grass", _load_tex(TEX_PATHS[0]))
 		mat.set_shader_parameter("uv_scale", cliff_uv_scale)
-		mat.set_shader_parameter("normal_depth", 1.3)
+		mat.set_shader_parameter("normal_depth", 1.35)
 		mat.set_shader_parameter("roughness_scale", 1.0)
-		mat.set_shader_parameter("top_blend_height", 0.25)
-		mat.set_shader_parameter("top_blend_strength", 0.45)
+		mat.set_shader_parameter("top_blend_height", 0.28)
+		mat.set_shader_parameter("top_blend_strength", 0.55)
 		_cliff_material = mat
-	return _cliff_material as ShaderMaterial
+	return _cliff_material
 
 func _cells_hash() -> int:
 	var h := 0
 	for cell in get_used_cells():
-		h = hash([h, cell.x, cell.y, cell.z, get_cell_item(cell)])
+		h = hash([h, cell.x, cell.y, cell.z, get_cell_item(cell), get_cell_item_orientation(cell)])
 	return h
 
 func _paint_default_layout() -> void:
@@ -675,16 +2207,13 @@ func _paint_default_layout() -> void:
 			set_cell_item(Vector3i(x, 0, z), TERRAIN_FOREST)
 	for z in range(2, 6):
 		for x in range(1, 5):
-			set_cell_item(Vector3i(x, 0, z), TERRAIN_FOREST)
+			set_cell_item(Vector3i(x, 0, z), TERRAIN_MEADOW)
 	for z in range(-6, 6):
 		set_cell_item(Vector3i(-1, 0, z), TERRAIN_COBBLE)
 		set_cell_item(Vector3i(0, 0, z), TERRAIN_COBBLE)
-	# Mix tiles so the path and woods don't read as a perfect grid.
-	set_cell_item(Vector3i(-1, 0, 6), 9)
-	set_cell_item(Vector3i(0, 0, 6), 12)
-	set_cell_item(Vector3i(-1, 0, -7), 10)
-	set_cell_item(Vector3i(0, 0, -7), 11)
-	set_cell_item(Vector3i(1, 0, 1), 5)
-	set_cell_item(Vector3i(-2, 0, -3), 6)
-	set_cell_item(Vector3i(2, 0, 2), 3)
+	set_cell_item(Vector3i(-1, 0, 6), TILE_COBBLE_CORNER, _ortho_for_rot(0))
+	set_cell_item(Vector3i(0, 0, 6), TILE_COBBLE_CORNER, _ortho_for_rot(3))
+	set_cell_item(Vector3i(-1, 0, -7), TILE_COBBLE_CORNER, _ortho_for_rot(1))
+	set_cell_item(Vector3i(0, 0, -7), TILE_COBBLE_CORNER, _ortho_for_rot(2))
+	_snapshot_cells()
 	_rebuild_id_map()
