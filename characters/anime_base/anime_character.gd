@@ -3,8 +3,7 @@ class_name AnimeCharacter
 extends Node3D
 
 ## Modular anime base character controller (@tool).
-## Generates & skins clean procedural meshes + opaque cel/face shaders + full AnimationLibrary.
-## Works live in the Godot 3D Editor Inspector and at runtime for Player & NPCs.
+## Supports masculine & feminine body/face styles, modular hairstyles, outfits, and accessories.
 
 const CEL_SHADER := preload("res://characters/anime_base/anime_cel.gdshader")
 const FACE_SHADER := preload("res://characters/anime_base/anime_face.gdshader")
@@ -14,10 +13,12 @@ const AnimBuilder := preload("res://characters/anime_base/anime_animation_builde
 enum CharacterPreset {
 	CUSTOM = 0,
 	SKY_ADVENTURER = 1,
-	SAKURA_STUDENT = 2,
-	FOREST_RANGER = 3,
-	COZY_STREETWEAR = 4,
-	SUNSET_MAGE = 5,
+	HANA_FLORIST = 2,
+	SAKURA_STUDENT = 3,
+	FOREST_RANGER = 4,
+	COZY_STREETWEAR = 5,
+	STARLIGHT_WITCH = 6,
+	TOWN_SCHOLAR = 7,
 }
 
 @export var preset: CharacterPreset = CharacterPreset.SKY_ADVENTURER:
@@ -28,7 +29,12 @@ enum CharacterPreset {
 			notify_property_list_changed()
 		_queue_rebuild()
 
-@export_group("Wardrobe & Hair")
+@export_group("Wardrobe, Body & Hair")
+@export var body_type: MeshBuilder.BodyType = MeshBuilder.BodyType.MASCULINE:
+	set(v):
+		body_type = v
+		_queue_rebuild()
+
 @export var hair_style: MeshBuilder.HairStyle = MeshBuilder.HairStyle.SPIKY_LAYERED:
 	set(v):
 		hair_style = v
@@ -47,6 +53,11 @@ enum CharacterPreset {
 @export var shoe_style: MeshBuilder.ShoeStyle = MeshBuilder.ShoeStyle.ADVENTURER_BOOTS:
 	set(v):
 		shoe_style = v
+		_queue_rebuild()
+
+@export var accessory_style: MeshBuilder.AccessoryStyle = MeshBuilder.AccessoryStyle.ADVENTURER_BACKPACK:
+	set(v):
+		accessory_style = v
 		_queue_rebuild()
 
 @export_group("Body & Face")
@@ -127,6 +138,22 @@ enum CharacterPreset {
 		shoe_detail_color = v
 		_update_materials()
 
+@export_group("Accessory Colors")
+@export var accessory_primary_color: Color = Color(0.46, 0.28, 0.17, 1.0):
+	set(v):
+		accessory_primary_color = v
+		_update_materials()
+
+@export var accessory_secondary_color: Color = Color(0.66, 0.44, 0.26, 1.0):
+	set(v):
+		accessory_secondary_color = v
+		_update_materials()
+
+@export var accessory_detail_color: Color = Color(0.92, 0.76, 0.28, 1.0):
+	set(v):
+		accessory_detail_color = v
+		_update_materials()
+
 @export_group("Animation & Expression")
 @export var auto_blink: bool = true
 @export_enum("idle", "walk", "run", "jump", "fall", "wave") var editor_preview_anim: String = "idle":
@@ -143,6 +170,7 @@ var _hair_mi: MeshInstance3D
 var _top_mi: MeshInstance3D
 var _bottom_mi: MeshInstance3D
 var _shoes_mi: MeshInstance3D
+var _acc_mi: MeshInstance3D
 var _anim_player: AnimationPlayer
 
 var _face_mat: ShaderMaterial
@@ -151,6 +179,7 @@ var _hair_mat: ShaderMaterial
 var _top_mat: ShaderMaterial
 var _bottom_mat: ShaderMaterial
 var _shoes_mat: ShaderMaterial
+var _acc_mat: ShaderMaterial
 
 var _rebuild_pending: bool = false
 var _blink_timer: float = 2.8
@@ -161,6 +190,8 @@ var _is_waving: bool = false
 
 
 func _ready() -> void:
+	if preset != CharacterPreset.CUSTOM:
+		_apply_preset_values(preset)
 	_rebuild_now()
 	if _anim_player:
 		var start_anim := editor_preview_anim if Engine.is_editor_hint() else "idle"
@@ -198,11 +229,14 @@ func play_wave() -> void:
 	_anim_player.play("wave", 0.16)
 
 
+func set_cheerful(duration: float = 1.6) -> void:
+	_happy_timer = maxf(_happy_timer, duration)
+
+
 func update_locomotion(planar_speed: float, on_floor: bool, vel_y: float, walk_ref: float = 3.2, run_threshold: float = 4.6) -> void:
 	if _anim_player == null:
 		return
 
-	# Cancel wave immediately if the player starts moving or jumps
 	if _is_waving:
 		if planar_speed > 0.35 or not on_floor:
 			_is_waving = false
@@ -262,7 +296,6 @@ func _update_face_animation(delta: float) -> void:
 		if _blink_phase >= 1.0:
 			_blink_phase = -1.0
 			_face_mat.set_shader_parameter("blink", 0.0)
-			# Occasional cute double-blink!
 			_blink_timer = 0.16 if randf() < 0.18 else randf_range(2.4, 5.0)
 		else:
 			var b := sin(_blink_phase * PI)
@@ -295,13 +328,14 @@ func _rebuild_now() -> void:
 	_skin = _skeleton.create_skin_from_rest_transforms()
 
 	_head_mi.mesh = MeshBuilder.build_head_mesh()
-	_body_mi.mesh = MeshBuilder.build_body_mesh_filtered(top_style, bottom_style, shoe_style)
+	_body_mi.mesh = MeshBuilder.build_body_mesh_filtered(top_style, bottom_style, shoe_style, body_type)
 	_hair_mi.mesh = MeshBuilder.build_hair_mesh(hair_style)
-	_top_mi.mesh = MeshBuilder.build_top_mesh(top_style)
+	_top_mi.mesh = MeshBuilder.build_top_mesh(top_style, body_type)
 	_bottom_mi.mesh = MeshBuilder.build_bottom_mesh(bottom_style)
 	_shoes_mi.mesh = MeshBuilder.build_shoes_mesh(shoe_style)
+	_acc_mi.mesh = MeshBuilder.build_accessory_mesh(accessory_style)
 
-	for mi in [_head_mi, _body_mi, _hair_mi, _top_mi, _bottom_mi, _shoes_mi]:
+	for mi in [_head_mi, _body_mi, _hair_mi, _top_mi, _bottom_mi, _shoes_mi, _acc_mi]:
 		mi.skin = _skin
 		mi.skeleton = mi.get_path_to(_skeleton)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -312,6 +346,7 @@ func _rebuild_now() -> void:
 	_top_mi.material_override = _top_mat
 	_bottom_mi.material_override = _bottom_mat
 	_shoes_mi.material_override = _shoes_mat
+	_acc_mi.material_override = _acc_mat
 
 	_update_materials()
 	_rebuild_animations()
@@ -325,6 +360,7 @@ func _ensure_nodes() -> void:
 	_top_mi = _get_or_make_node("TopMesh", "MeshInstance3D") as MeshInstance3D
 	_bottom_mi = _get_or_make_node("BottomMesh", "MeshInstance3D") as MeshInstance3D
 	_shoes_mi = _get_or_make_node("ShoesMesh", "MeshInstance3D") as MeshInstance3D
+	_acc_mi = _get_or_make_node("AccessoryMesh", "MeshInstance3D") as MeshInstance3D
 	_anim_player = _get_or_make_node("AnimationPlayer", "AnimationPlayer") as AnimationPlayer
 
 
@@ -366,12 +402,16 @@ func _ensure_materials() -> void:
 	if _shoes_mat == null:
 		_shoes_mat = ShaderMaterial.new()
 		_shoes_mat.shader = CEL_SHADER
+	if _acc_mat == null:
+		_acc_mat = ShaderMaterial.new()
+		_acc_mat.shader = CEL_SHADER
 
 
 func _update_materials() -> void:
 	if _face_mat == null:
 		return
 
+	var fem_val := 1.0 if body_type == MeshBuilder.BodyType.FEMININE else 0.0
 	var skin_shadow := Color(0.88, 0.65, 0.62, 1.0)
 	_face_mat.set_shader_parameter("skin_color", skin_color)
 	_face_mat.set_shader_parameter("skin_shadow_tint", skin_shadow)
@@ -379,6 +419,7 @@ func _update_materials() -> void:
 	_face_mat.set_shader_parameter("brow_color", hair_color.darkened(0.22))
 	_face_mat.set_shader_parameter("blush_strength", blush_strength)
 	_face_mat.set_shader_parameter("eye_scale", eye_scale)
+	_face_mat.set_shader_parameter("feminine_face", fem_val)
 
 	_body_mat.set_shader_parameter("primary_color", skin_color)
 	_body_mat.set_shader_parameter("secondary_color", skin_color)
@@ -412,6 +453,12 @@ func _update_materials() -> void:
 	_shoes_mat.set_shader_parameter("shadow_tint", Color(0.66, 0.64, 0.78, 1.0))
 	_shoes_mat.set_shader_parameter("hair_sheen", 0.08)
 
+	_acc_mat.set_shader_parameter("primary_color", accessory_primary_color)
+	_acc_mat.set_shader_parameter("secondary_color", accessory_secondary_color)
+	_acc_mat.set_shader_parameter("detail_color", accessory_detail_color)
+	_acc_mat.set_shader_parameter("shadow_tint", Color(0.66, 0.63, 0.78, 1.0))
+	_acc_mat.set_shader_parameter("hair_sheen", 0.05)
+
 
 func _rebuild_animations() -> void:
 	if _anim_player == null:
@@ -433,12 +480,15 @@ func _rebuild_animations() -> void:
 func _apply_preset_values(p: CharacterPreset) -> void:
 	match p:
 		CharacterPreset.SKY_ADVENTURER:
+			body_type = MeshBuilder.BodyType.MASCULINE
 			hair_style = MeshBuilder.HairStyle.SPIKY_LAYERED
 			top_style = MeshBuilder.TopStyle.TUNIC_BELTED
 			bottom_style = MeshBuilder.BottomStyle.ADVENTURER_SHORTS
 			shoe_style = MeshBuilder.ShoeStyle.ADVENTURER_BOOTS
+			accessory_style = MeshBuilder.AccessoryStyle.ADVENTURER_BACKPACK
 			skin_color = Color(0.99, 0.87, 0.80)
 			eye_color = Color(0.20, 0.56, 0.90)
+			blush_strength = 0.26
 			hair_color = Color(0.35, 0.22, 0.16)
 			hair_tip_color = Color(0.55, 0.36, 0.24)
 			hair_accessory_color = Color(0.88, 0.32, 0.32)
@@ -450,14 +500,45 @@ func _apply_preset_values(p: CharacterPreset) -> void:
 			shoe_primary_color = Color(0.38, 0.23, 0.15)
 			shoe_secondary_color = Color(0.88, 0.84, 0.76)
 			shoe_detail_color = Color(0.88, 0.72, 0.28)
+			accessory_primary_color = Color(0.48, 0.29, 0.17)
+			accessory_secondary_color = Color(0.68, 0.46, 0.26)
+			accessory_detail_color = Color(0.92, 0.76, 0.28)
+
+		CharacterPreset.HANA_FLORIST:
+			body_type = MeshBuilder.BodyType.FEMININE
+			hair_style = MeshBuilder.HairStyle.LONG_FLOWING
+			top_style = MeshBuilder.TopStyle.PUFF_BLOUSE
+			bottom_style = MeshBuilder.BottomStyle.LONG_SKIRT
+			shoe_style = MeshBuilder.ShoeStyle.LOAFERS_SOCKS
+			accessory_style = MeshBuilder.AccessoryStyle.BERET_HAT
+			skin_color = Color(1.0, 0.89, 0.84)
+			eye_color = Color(0.32, 0.74, 0.52)
+			blush_strength = 0.42
+			hair_color = Color(0.76, 0.44, 0.34)
+			hair_tip_color = Color(0.92, 0.64, 0.48)
+			hair_accessory_color = Color(0.96, 0.92, 0.82)
+			top_primary_color = Color(0.84, 0.36, 0.46)
+			top_secondary_color = Color(0.98, 0.95, 0.90)
+			top_detail_color = Color(0.92, 0.76, 0.34)
+			bottom_primary_color = Color(0.32, 0.48, 0.38)
+			bottom_secondary_color = Color(0.96, 0.92, 0.82)
+			shoe_primary_color = Color(0.36, 0.22, 0.18)
+			shoe_secondary_color = Color(0.98, 0.96, 0.92)
+			shoe_detail_color = Color(0.22, 0.14, 0.12)
+			accessory_primary_color = Color(0.84, 0.36, 0.46)
+			accessory_secondary_color = Color(0.96, 0.92, 0.82)
+			accessory_detail_color = Color(0.94, 0.80, 0.36)
 
 		CharacterPreset.SAKURA_STUDENT:
+			body_type = MeshBuilder.BodyType.FEMININE
 			hair_style = MeshBuilder.HairStyle.BOB_CUT
 			top_style = MeshBuilder.TopStyle.SAILOR_BLOUSE
 			bottom_style = MeshBuilder.BottomStyle.PLEATED_SKIRT
 			shoe_style = MeshBuilder.ShoeStyle.LOAFERS_SOCKS
+			accessory_style = MeshBuilder.AccessoryStyle.NONE
 			skin_color = Color(1.0, 0.89, 0.84)
 			eye_color = Color(0.76, 0.34, 0.58)
+			blush_strength = 0.40
 			hair_color = Color(0.94, 0.62, 0.70)
 			hair_tip_color = Color(0.99, 0.78, 0.84)
 			hair_accessory_color = Color(0.92, 0.25, 0.38)
@@ -471,12 +552,15 @@ func _apply_preset_values(p: CharacterPreset) -> void:
 			shoe_detail_color = Color(0.16, 0.12, 0.10)
 
 		CharacterPreset.FOREST_RANGER:
+			body_type = MeshBuilder.BodyType.FEMININE
 			hair_style = MeshBuilder.HairStyle.LONG_PONYTAIL
 			top_style = MeshBuilder.TopStyle.TUNIC_BELTED
 			bottom_style = MeshBuilder.BottomStyle.TAPERED_PANTS
 			shoe_style = MeshBuilder.ShoeStyle.ADVENTURER_BOOTS
+			accessory_style = MeshBuilder.AccessoryStyle.TRAVELER_CAPE
 			skin_color = Color(0.97, 0.84, 0.76)
 			eye_color = Color(0.22, 0.72, 0.46)
+			blush_strength = 0.32
 			hair_color = Color(0.88, 0.72, 0.38)
 			hair_tip_color = Color(0.96, 0.86, 0.58)
 			hair_accessory_color = Color(0.22, 0.62, 0.40)
@@ -488,14 +572,20 @@ func _apply_preset_values(p: CharacterPreset) -> void:
 			shoe_primary_color = Color(0.30, 0.20, 0.14)
 			shoe_secondary_color = Color(0.78, 0.72, 0.58)
 			shoe_detail_color = Color(0.82, 0.66, 0.26)
+			accessory_primary_color = Color(0.19, 0.38, 0.26)
+			accessory_secondary_color = Color(0.88, 0.76, 0.42)
+			accessory_detail_color = Color(0.28, 0.86, 0.62)
 
 		CharacterPreset.COZY_STREETWEAR:
-			hair_style = MeshBuilder.HairStyle.TWIN_TAILS
+			body_type = MeshBuilder.BodyType.FEMININE
+			hair_style = MeshBuilder.HairStyle.TWIN_BUNS
 			top_style = MeshBuilder.TopStyle.HOODIE_JACKET
 			bottom_style = MeshBuilder.BottomStyle.PLEATED_SKIRT
 			shoe_style = MeshBuilder.ShoeStyle.SNEAKERS
+			accessory_style = MeshBuilder.AccessoryStyle.COZY_SCARF
 			skin_color = Color(0.99, 0.88, 0.82)
 			eye_color = Color(0.22, 0.74, 0.78)
+			blush_strength = 0.42
 			hair_color = Color(0.24, 0.26, 0.38)
 			hair_tip_color = Color(0.42, 0.68, 0.82)
 			hair_accessory_color = Color(0.96, 0.46, 0.52)
@@ -507,22 +597,56 @@ func _apply_preset_values(p: CharacterPreset) -> void:
 			shoe_primary_color = Color(0.94, 0.44, 0.52)
 			shoe_secondary_color = Color(0.97, 0.97, 0.99)
 			shoe_detail_color = Color(0.97, 0.97, 0.99)
+			accessory_primary_color = Color(0.96, 0.46, 0.52)
+			accessory_secondary_color = Color(0.98, 0.95, 0.90)
+			accessory_detail_color = Color(0.98, 0.80, 0.35)
 
-		CharacterPreset.SUNSET_MAGE:
-			hair_style = MeshBuilder.HairStyle.LONG_PONYTAIL
-			top_style = MeshBuilder.TopStyle.SAILOR_BLOUSE
+		CharacterPreset.STARLIGHT_WITCH:
+			body_type = MeshBuilder.BodyType.FEMININE
+			hair_style = MeshBuilder.HairStyle.LONG_FLOWING
+			top_style = MeshBuilder.TopStyle.PUFF_BLOUSE
 			bottom_style = MeshBuilder.BottomStyle.LONG_SKIRT
 			shoe_style = MeshBuilder.ShoeStyle.ADVENTURER_BOOTS
-			skin_color = Color(0.98, 0.86, 0.81)
-			eye_color = Color(0.92, 0.52, 0.22)
-			hair_color = Color(0.90, 0.90, 0.95)
-			hair_tip_color = Color(0.76, 0.72, 0.92)
-			hair_accessory_color = Color(0.90, 0.68, 0.24)
-			top_primary_color = Color(0.32, 0.20, 0.44)
-			top_secondary_color = Color(0.92, 0.86, 0.76)
-			top_detail_color = Color(0.92, 0.36, 0.32)
-			bottom_primary_color = Color(0.24, 0.16, 0.34)
-			bottom_secondary_color = Color(0.90, 0.72, 0.32)
-			shoe_primary_color = Color(0.22, 0.15, 0.24)
+			accessory_style = MeshBuilder.AccessoryStyle.WITCH_HAT
+			skin_color = Color(0.98, 0.87, 0.83)
+			eye_color = Color(0.94, 0.58, 0.20)
+			blush_strength = 0.38
+			hair_color = Color(0.88, 0.88, 0.95)
+			hair_tip_color = Color(0.70, 0.66, 0.94)
+			hair_accessory_color = Color(0.92, 0.72, 0.26)
+			top_primary_color = Color(0.28, 0.18, 0.44)
+			top_secondary_color = Color(0.95, 0.92, 0.86)
+			top_detail_color = Color(0.94, 0.74, 0.28)
+			bottom_primary_color = Color(0.22, 0.14, 0.36)
+			bottom_secondary_color = Color(0.92, 0.74, 0.32)
+			shoe_primary_color = Color(0.22, 0.15, 0.26)
 			shoe_secondary_color = Color(0.88, 0.74, 0.42)
-			shoe_detail_color = Color(0.92, 0.76, 0.30)
+			shoe_detail_color = Color(0.94, 0.78, 0.30)
+			accessory_primary_color = Color(0.24, 0.15, 0.38)
+			accessory_secondary_color = Color(0.92, 0.74, 0.28)
+			accessory_detail_color = Color(0.98, 0.86, 0.38)
+
+		CharacterPreset.TOWN_SCHOLAR:
+			body_type = MeshBuilder.BodyType.MASCULINE
+			hair_style = MeshBuilder.HairStyle.BOB_CUT
+			top_style = MeshBuilder.TopStyle.VEST_SHIRT
+			bottom_style = MeshBuilder.BottomStyle.TAPERED_PANTS
+			shoe_style = MeshBuilder.ShoeStyle.LOAFERS_SOCKS
+			accessory_style = MeshBuilder.AccessoryStyle.COZY_SCARF
+			skin_color = Color(0.97, 0.85, 0.78)
+			eye_color = Color(0.36, 0.48, 0.78)
+			blush_strength = 0.20
+			hair_color = Color(0.18, 0.20, 0.28)
+			hair_tip_color = Color(0.30, 0.34, 0.46)
+			hair_accessory_color = Color(0.68, 0.52, 0.26)
+			top_primary_color = Color(0.46, 0.28, 0.22)
+			top_secondary_color = Color(0.96, 0.94, 0.88)
+			top_detail_color = Color(0.90, 0.74, 0.30)
+			bottom_primary_color = Color(0.24, 0.22, 0.20)
+			bottom_secondary_color = Color(0.55, 0.48, 0.40)
+			shoe_primary_color = Color(0.26, 0.17, 0.13)
+			shoe_secondary_color = Color(0.32, 0.28, 0.25)
+			shoe_detail_color = Color(0.16, 0.12, 0.10)
+			accessory_primary_color = Color(0.24, 0.46, 0.58)
+			accessory_secondary_color = Color(0.92, 0.86, 0.72)
+			accessory_detail_color = Color(0.88, 0.68, 0.28)

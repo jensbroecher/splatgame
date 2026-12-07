@@ -25,4 +25,7 @@ skeleton = NodePath("../GeneralSkeleton")
 [node name="ShoesMesh" type="MeshInstance3D" parent="."]
 skeleton = NodePath("../GeneralSkeleton")
 
+[node name="AccessoryMesh" type="MeshInstance3D" parent="."]
+skeleton = NodePath("../GeneralSkeleton")
+
 [node name="AnimationPlayer" type="AnimationPlayer" parent="."]

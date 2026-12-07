@@ -15,6 +15,7 @@
 [ext_resource type="PackedScene" uid="uid://2icpv6ppaf8c" path="res://stairs.tscn" id="17_82xsv"]
 [ext_resource type="PackedScene" uid="uid://ck14f7pggxtrj" path="res://rockcollumn.tscn" id="18_getpj"]
 [ext_resource type="PackedScene" uid="uid://bhhh20816bpr2" path="res://interactable_box.tscn" id="19_box"]
+[ext_resource type="PackedScene" path="res://npc.tscn" id="20_npc"]
 
 [sub_resource type="Environment" id="Environment_dg77c"]
 background_mode = 1
@@ -80,6 +81,22 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.5)
 
 [node name="InteractableBox" parent="." unique_id=789123450 instance=ExtResource("19_box")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, 0, 0.5)
+
+[node name="NPCs" type="Node3D" parent="." unique_id=1840291731]
+
+[node name="NPC_Hana" parent="NPCs" unique_id=1840291732 instance=ExtResource("20_npc")]
+transform = Transform3D(0.9063078, 0, 0.42261827, 0, 1, 0, -0.42261827, 0, 0.9063078, -2.1, 0, -1.8)
+npc_name = "Hana"
+accent_color = Color(0.90, 0.44, 0.56, 1)
+character_preset = 2
+dialogue_topic = "hana_florist"
+
+[node name="NPC_Celeste" parent="NPCs" unique_id=1840291733 instance=ExtResource("20_npc")]
+transform = Transform3D(0.8660254, 0, -0.5, 0, 1, 0, 0.5, 0, 0.8660254, 3.8, 0, -2.0)
+npc_name = "Celeste"
+accent_color = Color(0.66, 0.48, 0.96, 1)
+character_preset = 6
+dialogue_topic = "celeste_witch"
 
 [node name="GrassPatch" type="Node3D" parent="." unique_id=142306216]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.80351, 0, -4.1741505)

@@ -16,6 +16,7 @@ uniform float blink : hint_range(0.0, 1.0) = 0.0;
 uniform float happy_eyes : hint_range(0.0, 1.0) = 0.0;
 uniform float smile : hint_range(0.0, 1.0) = 0.25;
 uniform float eye_scale : hint_range(0.75, 1.25) = 1.0;
+uniform float feminine_face : hint_range(0.0, 1.0) = 0.0;
 
 uniform float shadow_threshold : hint_range(-0.5, 0.5) = -0.08;
 uniform float cel_softness : hint_range(0.01, 0.25) = 0.08;
@@ -70,7 +71,8 @@ void fragment() {
 			float m_dist = abs(uv.y - mouth_curve);
 			float m_in_x = 1.0 - smoothstep(mouth_hw - aa * 1.5, mouth_hw + aa * 1.5, abs(mouth_x));
 			float m_line = (1.0 - smoothstep(0.0045, 0.0045 + aa, m_dist)) * m_in_x;
-			col = mix(col, vec3(0.42, 0.20, 0.20), m_line * 0.90 * front_mask);
+			vec3 lip_tint = mix(vec3(0.42, 0.20, 0.20), vec3(0.74, 0.28, 0.34), feminine_face * 0.65);
+			col = mix(col, lip_tint, m_line * 0.90 * front_mask);
 		}
 
 		// 4. Expressive Big Anime Eyes (centered at mx = 0.190, v = 0.405)
@@ -134,11 +136,12 @@ void fragment() {
 				col = mix(col, eye_interior, eye_open_mask * front_mask);
 			}
 
-			// Thick crisp dark upper eyelash + cute wing tip
-			float lash_thick = mix(0.012, 0.016, smoothstep(-0.6, 0.8, x_norm));
-			float lash_w = ew * 1.14;
-			float lash_in_x = 1.0 - smoothstep(lash_w - aa, lash_w + aa, abs(ep.x - 0.006));
-			float lash_d = abs(ep.y - (cur_top + lash_thick * 0.35));
+			// Thick crisp dark upper eyelash + cute wing tip (extra outer wing flick for feminine_face)
+			float wing_flick = feminine_face * 0.016 * smoothstep(0.55, 1.18, x_norm);
+			float lash_thick = mix(0.012, 0.016 + feminine_face * 0.003, smoothstep(-0.6, 0.8, x_norm));
+			float lash_w = ew * (1.14 + feminine_face * 0.10);
+			float lash_in_x = 1.0 - smoothstep(lash_w - aa, lash_w + aa, abs(ep.x - 0.008));
+			float lash_d = abs(ep.y - (cur_top + lash_thick * 0.35 + wing_flick));
 			float upper_lash = (1.0 - smoothstep(lash_thick, lash_thick + aa, lash_d)) * lash_in_x;
 
 			float lower_in_x = smoothstep(0.0, 0.30, x_norm) * (1.0 - smoothstep(0.85, 1.02, abs(x_norm)));
@@ -149,12 +152,13 @@ void fragment() {
 			col = mix(col, lash_col, clamp(upper_lash + lower_lash, 0.0, 1.0) * front_mask);
 		}
 
-		// 5. Expressive Eyebrows
-		float brow_lift = happy_eyes * 0.020 + smile * 0.008 - blink * 0.006;
+		// 5. Expressive Eyebrows (softer slender arch when feminine_face > 0.5)
+		float brow_lift = happy_eyes * 0.020 + smile * 0.008 - blink * 0.006 + feminine_face * 0.008;
 		float bx = ep.x;
 		float brow_y = (0.145 + brow_lift) + 0.015 * (1.0 - (bx / 0.11) * (bx / 0.11)) - 0.010 * (bx / 0.11);
 		float brow_in_x = 1.0 - smoothstep(0.102, 0.116, abs(bx - 0.005));
-		float brow_thick = mix(0.0085, 0.0048, clamp((bx + 0.10) / 0.21, 0.0, 1.0));
+		float base_bt = mix(0.0088, 0.0062, feminine_face);
+		float brow_thick = mix(base_bt, 0.0040, clamp((bx + 0.10) / 0.21, 0.0, 1.0));
 		float brow_m = (1.0 - smoothstep(brow_thick, brow_thick + aa, abs(ep.y - brow_y))) * brow_in_x;
 		col = mix(col, mix(brow_color.rgb, vec3(0.15, 0.10, 0.10), 0.35), brow_m * 0.95 * front_mask);
 	}

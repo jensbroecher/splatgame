@@ -6,12 +6,19 @@ extends RefCounted
 ## All geometry is authored in skeleton rest space (~1.52m tall, feet at y = 0, facing +Z)
 ## and bound via Skeleton3D.create_skin_from_rest_transforms() with 100% opaque materials.
 
+enum BodyType {
+	MASCULINE = 0,
+	FEMININE = 1,
+}
+
 enum HairStyle {
 	SPIKY_LAYERED = 0,
 	BOB_CUT = 1,
 	LONG_PONYTAIL = 2,
 	TWIN_TAILS = 3,
-	NONE = 4,
+	LONG_FLOWING = 4,
+	TWIN_BUNS = 5,
+	NONE = 6,
 }
 
 enum TopStyle {
@@ -19,6 +26,8 @@ enum TopStyle {
 	HOODIE_JACKET = 1,
 	SAILOR_BLOUSE = 2,
 	TSHIRT_CASUAL = 3,
+	PUFF_BLOUSE = 4,
+	VEST_SHIRT = 5,
 }
 
 enum BottomStyle {
@@ -32,6 +41,15 @@ enum ShoeStyle {
 	ADVENTURER_BOOTS = 0,
 	SNEAKERS = 1,
 	LOAFERS_SOCKS = 2,
+}
+
+enum AccessoryStyle {
+	NONE = 0,
+	ADVENTURER_BACKPACK = 1,
+	TRAVELER_CAPE = 2,
+	BERET_HAT = 3,
+	WITCH_HAT = 4,
+	COZY_SCARF = 5,
 }
 
 # Bone indices (guaranteed parent-before-child ordering)
@@ -224,25 +242,33 @@ static func _add_ear(st: SurfaceTool, base_pos: Vector3, side_sign: float) -> vo
 # ─── Base Body Mesh (Neck, Torso, Arms, Hands, Legs, Feet) ───────────────────
 
 static func build_body_mesh() -> ArrayMesh:
-	return build_body_mesh_filtered(TopStyle.TUNIC_BELTED, BottomStyle.ADVENTURER_SHORTS, ShoeStyle.ADVENTURER_BOOTS)
+	return build_body_mesh_filtered(TopStyle.TUNIC_BELTED, BottomStyle.ADVENTURER_SHORTS, ShoeStyle.ADVENTURER_BOOTS, BodyType.MASCULINE)
 
 
-static func build_body_mesh_filtered(top: TopStyle, bottom: BottomStyle, shoe: ShoeStyle) -> ArrayMesh:
+static func build_body_mesh_filtered(
+	top: TopStyle,
+	bottom: BottomStyle,
+	shoe: ShoeStyle,
+	body_type: BodyType = BodyType.MASCULINE
+) -> ArrayMesh:
 	var st := _new_st()
+	var fem := (body_type == BodyType.FEMININE)
+	var neck_s := 0.90 if fem else 1.0
 
 	# 1. Slender anime neck (shaded slightly darker at top for chin AO)
 	var neck_rings: Array[Dictionary] = [
-		_y_ring(Vector3(0, 1.00, 0.0), 0.056, 0.050, Color(0.96, 0, 0, 1), {B_CHEST: 0.7, B_NECK: 0.3}),
-		_y_ring(Vector3(0, 1.06, 0.0), 0.046, 0.044, Color(0.92, 0, 0, 1), {B_NECK: 0.85, B_CHEST: 0.15}),
-		_y_ring(Vector3(0, 1.11, 0.002), 0.045, 0.043, Color(0.76, 0, 0, 1), {B_NECK: 0.55, B_HEAD: 0.45}),
-		_y_ring(Vector3(0, 1.16, 0.004), 0.048, 0.046, Color(0.72, 0, 0, 1), {B_HEAD: 0.9, B_NECK: 0.1}),
+		_y_ring(Vector3(0, 1.00, 0.0), 0.056 * neck_s, 0.050 * neck_s, Color(0.96, 0, 0, 1), {B_CHEST: 0.7, B_NECK: 0.3}),
+		_y_ring(Vector3(0, 1.06, 0.0), 0.046 * neck_s, 0.044 * neck_s, Color(0.92, 0, 0, 1), {B_NECK: 0.85, B_CHEST: 0.15}),
+		_y_ring(Vector3(0, 1.11, 0.002), 0.045 * neck_s, 0.043 * neck_s, Color(0.76, 0, 0, 1), {B_NECK: 0.55, B_HEAD: 0.45}),
+		_y_ring(Vector3(0, 1.16, 0.004), 0.048 * neck_s, 0.046 * neck_s, Color(0.72, 0, 0, 1), {B_HEAD: 0.9, B_NECK: 0.1}),
 	]
 	_add_loft(st, neck_rings, 16, true, true)
 
 	# 2. Left & Right Arms + Stylized Anime Hands (trimmed inside sleeve cuffs so elbows never poke)
-	var long_sleeves := (top == TopStyle.HOODIE_JACKET)
-	_add_arm(st, 1.0, B_L_SHOULDER, B_L_UPPER_ARM, B_L_LOWER_ARM, B_L_HAND, long_sleeves)
-	_add_arm(st, -1.0, B_R_SHOULDER, B_R_UPPER_ARM, B_R_LOWER_ARM, B_R_HAND, long_sleeves)
+	var long_sleeves := (top == TopStyle.HOODIE_JACKET or top == TopStyle.VEST_SHIRT)
+	var arm_scale := 0.91 if fem else 1.0
+	_add_arm(st, 1.0, B_L_SHOULDER, B_L_UPPER_ARM, B_L_LOWER_ARM, B_L_HAND, long_sleeves, arm_scale)
+	_add_arm(st, -1.0, B_R_SHOULDER, B_R_UPPER_ARM, B_R_LOWER_ARM, B_R_HAND, long_sleeves, arm_scale)
 
 	# 3. Left & Right Exposed Legs (trimmed inside pants/skirt/shoe cuffs so knees & feet never poke)
 	var full_pants := (bottom == BottomStyle.TAPERED_PANTS)
@@ -255,7 +281,7 @@ static func build_body_mesh_filtered(top: TopStyle, bottom: BottomStyle, shoe: S
 	return _finish_st(st)
 
 
-static func _add_arm(st: SurfaceTool, side: float, _b_sh: int, b_ua: int, b_la: int, b_ha: int, long_sleeves: bool) -> void:
+static func _add_arm(st: SurfaceTool, side: float, _b_sh: int, b_ua: int, b_la: int, b_ha: int, long_sleeves: bool, arm_s: float = 1.0) -> void:
 	var p_ua := get_bone_global_rest_pos(b_ua)
 	var p_la := get_bone_global_rest_pos(b_la)
 	var p_ha := get_bone_global_rest_pos(b_ha)
@@ -274,8 +300,8 @@ static func _add_arm(st: SurfaceTool, side: float, _b_sh: int, b_ua: int, b_la: 
 			p_ha + dir_lower * 0.042,
 			p_tip,
 		]
-		radii_x = [0.027, 0.027, 0.033, 0.016]
-		radii_z = [0.025, 0.025, 0.023, 0.013]
+		radii_x = [0.027 * arm_s, 0.027 * arm_s, 0.033 * arm_s, 0.016 * arm_s]
+		radii_z = [0.025 * arm_s, 0.025 * arm_s, 0.023 * arm_s, 0.013 * arm_s]
 		weights_list = [
 			{b_la: 0.70, b_ha: 0.30},
 			{b_la: 0.35, b_ha: 0.65},
@@ -291,8 +317,8 @@ static func _add_arm(st: SurfaceTool, side: float, _b_sh: int, b_ua: int, b_la: 
 			p_ha + dir_lower * 0.042,
 			p_tip,
 		]
-		radii_x = [0.037, 0.034, 0.032, 0.027, 0.033, 0.016]
-		radii_z = [0.037, 0.034, 0.032, 0.025, 0.023, 0.013]
+		radii_x = [0.037 * arm_s, 0.034 * arm_s, 0.032 * arm_s, 0.027 * arm_s, 0.033 * arm_s, 0.016 * arm_s]
+		radii_z = [0.037 * arm_s, 0.034 * arm_s, 0.032 * arm_s, 0.025 * arm_s, 0.023 * arm_s, 0.013 * arm_s]
 		weights_list = [
 			{b_ua: 0.90, b_la: 0.10},
 			{b_ua: 0.45, b_la: 0.55},
@@ -376,6 +402,10 @@ static func build_hair_mesh(style: HairStyle) -> ArrayMesh:
 			_build_hair_ponytail(st)
 		HairStyle.TWIN_TAILS:
 			_build_hair_twintails(st)
+		HairStyle.LONG_FLOWING:
+			_build_hair_long_flowing(st)
+		HairStyle.TWIN_BUNS:
+			_build_hair_twin_buns(st)
 
 	return _finish_st(st)
 
@@ -640,6 +670,111 @@ static func _build_hair_twintails(st: SurfaceTool) -> void:
 		)
 
 
+static func _build_hair_long_flowing(st: SurfaceTool) -> void:
+	_add_front_bangs(st, true)
+
+	# Decorative Alice headband across crown (detail_color via COLOR.b = 1)
+	var band_pts: Array[Vector3] = []
+	var band_rx: Array[float] = []
+	var band_w: Array[Dictionary] = []
+	for i in range(9):
+		var t := float(i) / 8.0
+		var ang := lerpf(-0.42 * PI, 0.42 * PI, t)
+		band_pts.append(Vector3(sin(ang) * 0.156, 1.32 + cos(ang) * 0.166, 0.02 - (1.0 - cos(ang)) * 0.02))
+		band_rx.append(0.010)
+		band_w.append({B_HEAD: 1.0})
+	_add_swept_chain(st, band_pts, band_rx, band_rx, Color(1.0, 0.0, 1.0, 1.0), band_w, 8, true, true)
+
+	# Lush cascading back & shoulder hair locks flowing down to waist!
+	var count := 9
+	for i in range(count):
+		var frac := float(i) / float(count - 1)
+		var theta := lerpf(0.72 * PI, 1.28 * PI, frac) # across back (-Z) & shoulders
+		var sx := sin(theta)
+		var cz := cos(theta)
+		var pts: Array[Vector3] = [
+			Vector3(sx * 0.135, 1.39, cz * 0.132),
+			Vector3(sx * 0.172, 1.24, cz * 0.168),
+			Vector3(sx * 0.188, 1.06, cz * 0.176 - 0.02),
+			Vector3(sx * 0.195, 0.89, cz * 0.170 - 0.03),
+			Vector3(sx * 0.178, 0.77, cz * 0.155 - 0.02),
+		]
+		var w_arr: Array[Dictionary] = [
+			{B_HEAD: 1.0},
+			{B_HEAD: 0.70, B_HAIR_BACK: 0.30},
+			{B_HEAD: 0.25, B_HAIR_BACK: 0.55, B_CHEST: 0.20},
+			{B_HAIR_BACK: 0.65, B_CHEST: 0.35},
+			{B_HAIR_BACK: 0.65, B_CHEST: 0.35},
+		]
+		_add_swept_chain_gradient(
+			st,
+			pts,
+			[0.036, 0.048, 0.052, 0.044, 0.012],
+			[0.020, 0.026, 0.028, 0.022, 0.008],
+			w_arr,
+			10,
+			0.45
+		)
+
+
+static func _build_hair_twin_buns(st: SurfaceTool) -> void:
+	_add_front_bangs(st, false)
+
+	# Nape bob trim at back
+	for i in range(9):
+		var frac := float(i) / 8.0
+		var theta := lerpf(0.68 * PI, 1.32 * PI, frac)
+		var root := Vector3(sin(theta) * 0.125, 1.36, cos(theta) * 0.125)
+		var mid := Vector3(sin(theta) * 0.158, 1.25, cos(theta) * 0.158)
+		var tip := Vector3(sin(theta) * 0.145, 1.15, cos(theta) * 0.145)
+		_add_hair_lock(st, [root, mid, tip], 0.040, 0.018, {B_HEAD: 1.0}, 0.15)
+
+	# Cute anime double odango buns + trailing ribbons on upper sides!
+	for sx: float in [-1.0, 1.0]:
+		var bun_base := Vector3(sx * 0.128, 1.435, -0.025)
+		var dir := Vector3(sx * 0.72, 0.68, -0.14).normalized()
+
+		# Ribbon scrunchie wrap
+		var tie_rings: Array[Dictionary] = []
+		for k in range(3):
+			var tk := float(k) / 2.0
+			tie_rings.append({
+				"center": bun_base + dir * (0.018 * tk),
+				"right": Vector3(0, 0, 1),
+				"forward": dir.cross(Vector3(0, 0, 1)).normalized(),
+				"rx": 0.036, "rz": 0.036,
+				"color": Color(1.0, 0.0, 1.0, 1.0),
+				"weights": {B_HEAD: 1.0},
+			})
+		_add_loft(st, tie_rings, 12, true, true)
+
+		# Round odango hair bun
+		var bun_rings: Array[Dictionary] = []
+		for k in range(6):
+			var tk := float(k) / 5.0
+			var r := sin(tk * PI) * 0.056 + 0.008
+			bun_rings.append({
+				"center": bun_base + dir * (0.014 + tk * 0.088),
+				"right": Vector3(0, 0, 1),
+				"forward": dir.cross(Vector3(0, 0, 1)).normalized(),
+				"rx": r, "rz": r,
+				"color": Color(lerpf(0.88, 1.0, tk), tk * 0.35, 0.0, 1.0),
+				"weights": {B_HEAD: 1.0},
+			})
+		_add_loft(st, bun_rings, 14, true, true)
+
+		# Hanging ribbon tail under bun
+		_add_swept_chain(
+			st,
+			[bun_base + Vector3(sx * 0.018, -0.01, -0.01), bun_base + Vector3(sx * 0.045, -0.09, -0.02), bun_base + Vector3(sx * 0.052, -0.16, -0.02)],
+			[0.010, 0.014, 0.006],
+			[0.006, 0.006, 0.004],
+			Color(1.0, 0.0, 1.0, 1.0),
+			[{B_HEAD: 1.0}, {B_HEAD: 1.0}, {B_HEAD: 1.0}],
+			8, true, true
+		)
+
+
 static func _add_hair_lock(
 	st: SurfaceTool,
 	pts: Array,
@@ -673,21 +808,45 @@ static func _add_hair_lock(
 
 # ─── Modular Tops ────────────────────────────────────────────────────────────
 
-static func build_top_mesh(style: TopStyle) -> ArrayMesh:
+static func build_top_mesh(style: TopStyle, body_type: BodyType = BodyType.MASCULINE) -> ArrayMesh:
 	var st := _new_st()
+	var fem := (body_type == BodyType.FEMININE)
 	match style:
 		TopStyle.TUNIC_BELTED:
-			_build_top_tunic(st)
+			_build_top_tunic(st, fem)
 		TopStyle.HOODIE_JACKET:
-			_build_top_hoodie(st)
+			_build_top_hoodie(st, fem)
 		TopStyle.SAILOR_BLOUSE:
-			_build_top_sailor(st)
+			_build_top_sailor(st, fem)
 		TopStyle.TSHIRT_CASUAL:
-			_build_top_tshirt(st)
+			_build_top_tshirt(st, fem)
+		TopStyle.PUFF_BLOUSE:
+			_build_top_puff_blouse(st, fem)
+		TopStyle.VEST_SHIRT:
+			_build_top_vest_shirt(st, fem)
 	return _finish_st(st)
 
 
-static func _build_top_tunic(st: SurfaceTool) -> void:
+static func _shape_torso_rings(rings: Array[Dictionary], fem: bool) -> Array[Dictionary]:
+	if not fem:
+		return rings
+	for r in rings:
+		var c: Vector3 = r["center"]
+		var y := c.y
+		# Cinched feminine waist around y = 0.72..0.78
+		var waist_w := exp(-pow((y - 0.74) / 0.065, 2.0))
+		# Subtle feminine bust contour around y = 0.87..0.95
+		var bust_w := exp(-pow((y - 0.905) / 0.055, 2.0))
+		# Narrower softer shoulders around y = 0.99..1.05
+		var sh_w := smoothstep(0.95, 1.04, y)
+
+		r["rx"] = float(r["rx"]) * (1.0 - 0.11 * waist_w - 0.06 * sh_w + 0.02 * bust_w)
+		r["rz"] = float(r["rz"]) * (1.0 - 0.08 * waist_w) + 0.015 * bust_w
+		r["center"] = c + Vector3(0.0, 0.0, 0.012 * bust_w)
+	return rings
+
+
+static func _build_top_tunic(st: SurfaceTool, fem: bool = false) -> void:
 	# Belted RPG adventurer tunic with flared peplum hem & collar trim
 	var rings: Array[Dictionary] = [
 		_y_ring(Vector3(0, 0.59, 0.0), 0.176, 0.138, Color(0.95, 1.0, 0.0, 1), {B_HIPS: 0.70, B_L_UPPER_LEG: 0.15, B_R_UPPER_LEG: 0.15}),
@@ -700,15 +859,13 @@ static func _build_top_tunic(st: SurfaceTool) -> void:
 		_y_ring(Vector3(0, 1.01, 0.002), 0.138, 0.088, Color(1.00, 0.0, 0.0, 1), {B_CHEST: 0.90, B_NECK: 0.10}),
 		_y_ring(Vector3(0, 1.045, 0.0), 0.078, 0.066, Color(1.00, 1.0, 0.0, 1), {B_CHEST: 0.60, B_NECK: 0.40}), # Collar trim!
 	]
-	_add_loft(st, rings, 22, false, false)
+	_add_loft(st, _shape_torso_rings(rings, fem), 22, false, false)
 
-	# Short cuffed sleeves
 	_add_sleeve(st, 1.0, 0.55, true)
 	_add_sleeve(st, -1.0, 0.55, true)
 
 
-static func _build_top_hoodie(st: SurfaceTool) -> void:
-	# Cozy layered hoodie/jacket: inner shirt visible at hem & neck (secondary_color), outer jacket + hood!
+static func _build_top_hoodie(st: SurfaceTool, fem: bool = false) -> void:
 	var body_rings: Array[Dictionary] = [
 		_y_ring(Vector3(0, 0.63, 0.0), 0.134, 0.102, Color(0.95, 1.0, 0.0, 1), {B_HIPS: 0.85, B_SPINE: 0.15}),
 		_y_ring(Vector3(0, 0.66, 0.0), 0.146, 0.112, Color(0.96, 0.0, 0.0, 1), {B_HIPS: 0.70, B_SPINE: 0.30}),
@@ -717,9 +874,8 @@ static func _build_top_hoodie(st: SurfaceTool) -> void:
 		_y_ring(Vector3(0, 1.02, 0.002), 0.146, 0.098, Color(1.00, 0.0, 0.0, 1), {B_CHEST: 0.85, B_NECK: 0.15}),
 		_y_ring(Vector3(0, 1.05, 0.0), 0.082, 0.072, Color(0.95, 1.0, 0.0, 1), {B_CHEST: 0.55, B_NECK: 0.45}),
 	]
-	_add_loft(st, body_rings, 22, false, false)
+	_add_loft(st, _shape_torso_rings(body_rings, fem), 22, false, false)
 
-	# Cozy folded hood resting behind neck/shoulders
 	var hood_rings: Array[Dictionary] = [
 		_y_ring(Vector3(0, 1.01, -0.055), 0.115, 0.068, Color(0.90, 0.0, 0.0, 1), {B_CHEST: 0.85, B_NECK: 0.15}),
 		_y_ring(Vector3(0, 1.06, -0.075), 0.132, 0.082, Color(0.98, 0.0, 0.0, 1), {B_CHEST: 0.65, B_NECK: 0.35}),
@@ -727,11 +883,10 @@ static func _build_top_hoodie(st: SurfaceTool) -> void:
 	]
 	_add_loft(st, hood_rings, 16, true, true)
 
-	# Front drawstrings / zipper accent
 	for sx: float in [-0.026, 0.026]:
 		_add_swept_chain(
 			st,
-			[Vector3(sx, 1.03, 0.072), Vector3(sx * 1.1, 0.94, 0.112), Vector3(sx * 1.15, 0.86, 0.112)],
+			[Vector3(sx, 1.03, 0.072), Vector3(sx * 1.1, 0.94, 0.122 if fem else 0.112), Vector3(sx * 1.15, 0.86, 0.120 if fem else 0.112)],
 			[0.006, 0.006, 0.008],
 			[0.006, 0.006, 0.008],
 			Color(1.0, 0.0, 1.0, 1.0),
@@ -739,13 +894,11 @@ static func _build_top_hoodie(st: SurfaceTool) -> void:
 			6, true, true
 		)
 
-	# Long cuffed hoodie sleeves down to wrists!
-	_add_long_sleeve(st, 1.0)
-	_add_long_sleeve(st, -1.0)
+	_add_long_sleeve(st, 1.0, 0.0)
+	_add_long_sleeve(st, -1.0, 0.0)
 
 
-static func _build_top_sailor(st: SurfaceTool) -> void:
-	# Crisp anime academy / sailor blouse + wide sailor collar + front bow!
+static func _build_top_sailor(st: SurfaceTool, fem: bool = false) -> void:
 	var rings: Array[Dictionary] = [
 		_y_ring(Vector3(0, 0.67, 0.0), 0.126, 0.095, Color(0.96, 0.0, 0.0, 1), {B_HIPS: 0.65, B_SPINE: 0.35}),
 		_y_ring(Vector3(0, 0.76, 0.0), 0.112, 0.084, Color(1.00, 0.0, 0.0, 1), {B_SPINE: 0.80, B_CHEST: 0.20}),
@@ -753,9 +906,8 @@ static func _build_top_sailor(st: SurfaceTool) -> void:
 		_y_ring(Vector3(0, 1.01, 0.002), 0.138, 0.088, Color(1.00, 0.0, 0.0, 1), {B_CHEST: 0.90, B_NECK: 0.10}),
 		_y_ring(Vector3(0, 1.04, 0.0), 0.072, 0.062, Color(0.95, 1.0, 0.0, 1), {B_CHEST: 0.60, B_NECK: 0.40}),
 	]
-	_add_loft(st, rings, 20, false, false)
+	_add_loft(st, _shape_torso_rings(rings, fem), 20, false, false)
 
-	# Wide sailor collar mantle draping shoulders & upper back (secondary_color)
 	var collar_rings: Array[Dictionary] = [
 		_y_ring(Vector3(0, 0.91, -0.022), 0.145, 0.092, Color(0.98, 1.0, 0.0, 1), {B_CHEST: 1.0}),
 		_y_ring(Vector3(0, 0.99, -0.008), 0.162, 0.102, Color(1.00, 1.0, 0.0, 1), {B_CHEST: 0.95, B_NECK: 0.05}),
@@ -763,11 +915,11 @@ static func _build_top_sailor(st: SurfaceTool) -> void:
 	]
 	_add_loft(st, collar_rings, 18, false, false)
 
-	# Cute front ribbon bow at chest (detail_color via COLOR.b = 1)
+	var bow_z := 0.118 if fem else 0.098
 	for sx: float in [-1.0, 1.0]:
 		_add_swept_chain(
 			st,
-			[Vector3(0.0, 0.935, 0.098), Vector3(sx * 0.042, 0.948, 0.108), Vector3(sx * 0.056, 0.920, 0.102)],
+			[Vector3(0.0, 0.935, bow_z), Vector3(sx * 0.042, 0.948, bow_z + 0.010), Vector3(sx * 0.056, 0.920, bow_z + 0.004)],
 			[0.012, 0.022, 0.008],
 			[0.010, 0.012, 0.006],
 			Color(1.0, 0.0, 1.0, 1.0),
@@ -776,7 +928,7 @@ static func _build_top_sailor(st: SurfaceTool) -> void:
 		)
 		_add_swept_chain(
 			st,
-			[Vector3(0.0, 0.930, 0.098), Vector3(sx * 0.024, 0.875, 0.106), Vector3(sx * 0.032, 0.825, 0.100)],
+			[Vector3(0.0, 0.930, bow_z), Vector3(sx * 0.024, 0.875, bow_z + 0.008), Vector3(sx * 0.032, 0.825, bow_z + 0.002)],
 			[0.010, 0.013, 0.006],
 			[0.008, 0.008, 0.005],
 			Color(1.0, 0.0, 1.0, 1.0),
@@ -788,19 +940,96 @@ static func _build_top_sailor(st: SurfaceTool) -> void:
 	_add_sleeve(st, -1.0, 0.62, true)
 
 
-static func _build_top_tshirt(st: SurfaceTool) -> void:
+static func _build_top_tshirt(st: SurfaceTool, fem: bool = false) -> void:
 	var rings: Array[Dictionary] = [
 		_y_ring(Vector3(0, 0.66, 0.0), 0.124, 0.092, Color(0.96, 0.0, 0.0, 1), {B_HIPS: 0.70, B_SPINE: 0.30}),
 		_y_ring(Vector3(0, 0.76, 0.0), 0.106, 0.078, Color(1.00, 0.0, 0.0, 1), {B_SPINE: 0.85, B_CHEST: 0.15}),
-		_y_ring(Vector3(0, 0.86, 0.006), 0.126, 0.092, Color(1.00, 0.0, 1.0, 1), {B_CHEST: 0.85, B_SPINE: 0.15}), # Sporty chest stripe!
+		_y_ring(Vector3(0, 0.86, 0.006), 0.126, 0.092, Color(1.00, 0.0, 1.0, 1), {B_CHEST: 0.85, B_SPINE: 0.15}),
 		_y_ring(Vector3(0, 0.91, 0.008), 0.130, 0.094, Color(1.00, 0.0, 1.0, 1), {B_CHEST: 0.92, B_SPINE: 0.08}),
 		_y_ring(Vector3(0, 0.94, 0.006), 0.132, 0.092, Color(1.00, 0.0, 0.0, 1), {B_CHEST: 0.95, B_NECK: 0.05}),
 		_y_ring(Vector3(0, 1.01, 0.002), 0.136, 0.086, Color(1.00, 0.0, 0.0, 1), {B_CHEST: 0.90, B_NECK: 0.10}),
 		_y_ring(Vector3(0, 1.04, 0.0), 0.072, 0.060, Color(1.00, 1.0, 0.0, 1), {B_CHEST: 0.60, B_NECK: 0.40}),
 	]
-	_add_loft(st, rings, 20, false, false)
+	_add_loft(st, _shape_torso_rings(rings, fem), 20, false, false)
 	_add_sleeve(st, 1.0, 0.48, true)
 	_add_sleeve(st, -1.0, 0.48, true)
+
+
+static func _build_top_puff_blouse(st: SurfaceTool, fem: bool = true) -> void:
+	# Cottagecore / Fantasy villager blouse: corset bodice (primary) + cream upper yoke/collar (secondary) + puff sleeves + front bow!
+	var rings: Array[Dictionary] = [
+		_y_ring(Vector3(0, 0.61, 0.0), 0.162, 0.126, Color(0.96, 1.0, 0.0, 1), {B_HIPS: 0.75, B_SPINE: 0.25}), # Ruffled peplum edge
+		_y_ring(Vector3(0, 0.64, 0.0), 0.148, 0.114, Color(0.98, 0.0, 0.0, 1), {B_HIPS: 0.70, B_SPINE: 0.30}),
+		_y_ring(Vector3(0, 0.73, 0.0), 0.104, 0.080, Color(0.94, 0.0, 0.0, 1), {B_SPINE: 0.85, B_HIPS: 0.15}), # Cinched corset waist
+		_y_ring(Vector3(0, 0.85, 0.008), 0.126, 0.094, Color(1.00, 0.0, 0.0, 1), {B_CHEST: 0.85, B_SPINE: 0.15}),
+		_y_ring(Vector3(0, 0.92, 0.010), 0.130, 0.098, Color(1.00, 0.0, 1.0, 1), {B_CHEST: 0.92, B_SPINE: 0.08}), # Bodice trim border
+		_y_ring(Vector3(0, 0.94, 0.008), 0.130, 0.094, Color(1.00, 1.0, 0.0, 1), {B_CHEST: 0.95, B_NECK: 0.05}), # Cream blouse yoke!
+		_y_ring(Vector3(0, 1.01, 0.002), 0.132, 0.084, Color(1.00, 1.0, 0.0, 1), {B_CHEST: 0.90, B_NECK: 0.10}),
+		_y_ring(Vector3(0, 1.045, 0.0), 0.068, 0.058, Color(0.96, 1.0, 0.0, 1), {B_CHEST: 0.55, B_NECK: 0.45}),
+	]
+	_add_loft(st, _shape_torso_rings(rings, fem), 22, false, false)
+
+	# Rounded gathered puff sleeves in secondary_color with ribbon cuff!
+	for side: float in [1.0, -1.0]:
+		var b_sh := B_L_SHOULDER if side > 0.0 else B_R_SHOULDER
+		var b_ua := B_L_UPPER_ARM if side > 0.0 else B_R_UPPER_ARM
+		var b_la := B_L_LOWER_ARM if side > 0.0 else B_R_LOWER_ARM
+		var p_sh := get_bone_global_rest_pos(b_sh)
+		var p_ua := get_bone_global_rest_pos(b_ua)
+		var p_la := get_bone_global_rest_pos(b_la)
+		var pts: Array[Vector3] = [
+			p_sh.lerp(p_ua, 0.20),
+			p_ua.lerp(p_la, 0.15),
+			p_ua.lerp(p_la, 0.42),
+			p_ua.lerp(p_la, 0.62),
+			p_ua.lerp(p_la, 0.68),
+		]
+		var rx: Array[float] = [0.050, 0.072, 0.074, 0.044, 0.046]
+		var cols: Array[Color] = [
+			Color(0.96, 1.0, 0.0, 1),
+			Color(1.00, 1.0, 0.0, 1),
+			Color(1.00, 1.0, 0.0, 1),
+			Color(0.95, 0.0, 1.0, 1), # Ribbon cuff!
+			Color(0.98, 1.0, 0.0, 1),
+		]
+		var w: Array[Dictionary] = [
+			{B_CHEST: 0.35, b_sh: 0.45, b_ua: 0.20},
+			{b_sh: 0.20, b_ua: 0.80},
+			{b_ua: 0.92, b_la: 0.08},
+			{b_ua: 0.85, b_la: 0.15},
+			{b_ua: 0.80, b_la: 0.20},
+		]
+		_add_swept_chain_colored(st, pts, rx, rx, cols, w, 14, true, false)
+
+
+static func _build_top_vest_shirt(st: SurfaceTool, fem: bool = false) -> void:
+	# Tailored town waistcoat/vest (primary) over crisp collared long-sleeve shirt (secondary) + brass buttons (detail)!
+	var rings: Array[Dictionary] = [
+		_y_ring(Vector3(0, 0.64, 0.0), 0.128, 0.096, Color(0.96, 1.0, 0.0, 1), {B_HIPS: 0.75, B_SPINE: 0.25}), # Shirt tail peek
+		_y_ring(Vector3(0, 0.67, 0.0), 0.134, 0.100, Color(0.98, 0.0, 0.0, 1), {B_HIPS: 0.65, B_SPINE: 0.35}),
+		_y_ring(Vector3(0, 0.76, 0.0), 0.114, 0.086, Color(1.00, 0.0, 0.0, 1), {B_SPINE: 0.85, B_CHEST: 0.15}),
+		_y_ring(Vector3(0, 0.90, 0.008), 0.134, 0.100, Color(1.00, 0.0, 0.0, 1), {B_CHEST: 0.90, B_SPINE: 0.10}),
+		_y_ring(Vector3(0, 0.98, 0.004), 0.138, 0.090, Color(1.00, 0.0, 0.0, 1), {B_CHEST: 0.90, B_NECK: 0.10}),
+		_y_ring(Vector3(0, 1.02, 0.002), 0.134, 0.084, Color(1.00, 1.0, 0.0, 1), {B_CHEST: 0.85, B_NECK: 0.15}), # White shirt collar
+		_y_ring(Vector3(0, 1.055, 0.0), 0.074, 0.064, Color(1.00, 1.0, 0.0, 1), {B_CHEST: 0.55, B_NECK: 0.45}),
+	]
+	_add_loft(st, _shape_torso_rings(rings, fem), 20, false, false)
+
+	# Front vest button strip
+	var bz := 0.114 if fem else 0.102
+	_add_swept_chain(
+		st,
+		[Vector3(0, 0.95, bz), Vector3(0, 0.82, bz), Vector3(0, 0.70, bz - 0.008)],
+		[0.009, 0.009, 0.008],
+		[0.006, 0.006, 0.006],
+		Color(1.0, 0.0, 1.0, 1.0),
+		[{B_CHEST: 1.0}, {B_CHEST: 0.5, B_SPINE: 0.5}, {B_SPINE: 0.7, B_HIPS: 0.3}],
+		8, true, true
+	)
+
+	# Full secondary_color shirt sleeves!
+	_add_long_sleeve(st, 1.0, 1.0)
+	_add_long_sleeve(st, -1.0, 1.0)
 
 
 static func _add_sleeve(st: SurfaceTool, side: float, reach: float, cuffed: bool) -> void:
@@ -834,7 +1063,7 @@ static func _add_sleeve(st: SurfaceTool, side: float, reach: float, cuffed: bool
 	_add_swept_chain_colored(st, pts, rx, rx, cols, w, 14, true, false)
 
 
-static func _add_long_sleeve(st: SurfaceTool, side: float) -> void:
+static func _add_long_sleeve(st: SurfaceTool, side: float, sec_body: float = 0.0) -> void:
 	var b_sh := B_L_SHOULDER if side > 0.0 else B_R_SHOULDER
 	var b_ua := B_L_UPPER_ARM if side > 0.0 else B_R_UPPER_ARM
 	var b_la := B_L_LOWER_ARM if side > 0.0 else B_R_LOWER_ARM
@@ -854,12 +1083,12 @@ static func _add_long_sleeve(st: SurfaceTool, side: float) -> void:
 	]
 	var rx: Array[float] = [0.056, 0.054, 0.050, 0.048, 0.046, 0.038]
 	var cols: Array[Color] = [
-		Color(0.98, 0, 0, 1),
-		Color(1.00, 0, 0, 1),
-		Color(1.00, 0, 0, 1),
-		Color(1.00, 0, 0, 1),
-		Color(0.98, 0, 0, 1),
-		Color(0.96, 1.0, 0, 1), # Ribbed cuff!
+		Color(0.98, sec_body, 0, 1),
+		Color(1.00, sec_body, 0, 1),
+		Color(1.00, sec_body, 0, 1),
+		Color(1.00, sec_body, 0, 1),
+		Color(0.98, sec_body, 0, 1),
+		Color(0.96, 1.0, 0 if sec_body < 0.5 else 0.5, 1),
 	]
 	var w: Array[Dictionary] = [
 		{B_CHEST: 0.30, b_sh: 0.45, b_ua: 0.25},
@@ -1079,6 +1308,232 @@ static func _build_loafer_sock_single(st: SurfaceTool, x: float, b_ll: int, b_ft
 		_y_ring(Vector3(x, 0.275, 0.006), 0.052, 0.054, Color(1.00, 1.0, 0.0, 1), {b_ll: 1.0}),
 	]
 	_add_loft(st, rings, 14, true, true)
+
+
+# ─── Modular Accessories (Hats, Backpacks, Capes, Scarves) ───────────────────
+
+static func build_accessory_mesh(style: AccessoryStyle) -> ArrayMesh:
+	if style == AccessoryStyle.NONE:
+		return ArrayMesh.new()
+
+	var st := _new_st()
+	match style:
+		AccessoryStyle.ADVENTURER_BACKPACK:
+			_build_acc_backpack(st)
+		AccessoryStyle.TRAVELER_CAPE:
+			_build_acc_cape(st)
+		AccessoryStyle.BERET_HAT:
+			_build_acc_beret(st)
+		AccessoryStyle.WITCH_HAT:
+			_build_acc_witch_hat(st)
+		AccessoryStyle.COZY_SCARF:
+			_build_acc_scarf(st)
+	return _finish_st(st)
+
+
+static func _build_acc_backpack(st: SurfaceTool) -> void:
+	# Rounded RPG leather pack on back of Chest + top flap + buckle + shoulder straps!
+	var pack_rings: Array[Dictionary] = [
+		_y_ring(Vector3(0, 0.73, -0.155), 0.115, 0.068, Color(0.88, 0.0, 0.0, 1), {B_CHEST: 0.75, B_SPINE: 0.25}),
+		_y_ring(Vector3(0, 0.79, -0.165), 0.125, 0.076, Color(0.96, 0.0, 0.0, 1), {B_CHEST: 0.90, B_SPINE: 0.10}),
+		_y_ring(Vector3(0, 0.91, -0.165), 0.122, 0.076, Color(1.00, 0.0, 0.0, 1), {B_CHEST: 1.0}),
+		_y_ring(Vector3(0, 0.93, -0.165), 0.126, 0.080, Color(1.00, 1.0, 0.0, 1), {B_CHEST: 1.0}), # Top flap!
+		_y_ring(Vector3(0, 0.99, -0.155), 0.105, 0.064, Color(0.98, 1.0, 0.0, 1), {B_CHEST: 1.0}),
+	]
+	_add_loft(st, pack_rings, 18, true, true)
+
+	# Brass vertical buckle strap on pack back
+	for sx: float in [-0.052, 0.052]:
+		_add_swept_chain(
+			st,
+			[Vector3(sx, 0.97, -0.222), Vector3(sx, 0.88, -0.242), Vector3(sx, 0.79, -0.236)],
+			[0.012, 0.014, 0.012],
+			[0.008, 0.010, 0.008],
+			Color(1.0, 0.0, 1.0, 1.0),
+			[{B_CHEST: 1.0}, {B_CHEST: 1.0}, {B_CHEST: 1.0}],
+			8, true, true
+		)
+
+	# Shoulder straps wrapping neatly over left & right shoulders
+	for sx: float in [-1.0, 1.0]:
+		var x := sx * 0.095
+		_add_swept_chain(
+			st,
+			[
+				Vector3(x * 0.85, 0.97, -0.115),
+				Vector3(x, 1.045, -0.02),
+				Vector3(x * 1.05, 0.98, 0.092),
+				Vector3(x * 0.95, 0.83, 0.102),
+				Vector3(x * 0.88, 0.78, -0.105),
+			],
+			[0.016, 0.018, 0.016, 0.015, 0.014],
+			[0.010, 0.010, 0.010, 0.010, 0.010],
+			Color(0.95, 1.0, 0.0, 1.0),
+			[{B_CHEST: 1.0}, {B_CHEST: 1.0}, {B_CHEST: 1.0}, {B_CHEST: 0.8, B_SPINE: 0.2}, {B_CHEST: 0.8, B_SPINE: 0.2}],
+			8, true, true
+		)
+
+
+static func _build_acc_cape(st: SurfaceTool) -> void:
+	# Heroic / Traveler anime shoulder capelet + front brooch clasp!
+	var segs := 28
+	var stacks := 7
+	var grid_pos: Array = []
+	var grid_uv: Array = []
+	var grid_col: Array = []
+	var grid_w: Array = []
+
+	for iy in range(stacks + 1):
+		var v := float(iy) / float(stacks) # 0 = lower cape hem, 1 = neck/shoulder collar
+		var row_pos: Array[Vector3] = []
+		var row_uv: Array[Vector2] = []
+		var row_col: Array[Color] = []
+		var row_w: Array[Dictionary] = []
+
+		for ix in range(segs + 1):
+			var u := float(ix) / float(segs)
+			# Wrap full 360 around neck at top, opening slightly in front below chest!
+			var theta := u * TAU - PI # 0 = +Z front, +-PI = -Z back
+			var cos_t := cos(theta)
+			var sin_t := sin(theta)
+
+			# Front stays shorter (collar mantle y=0.92), back sweeps gracefully down to y=0.55!
+			var backness := 0.5 - 0.5 * cos_t
+			var low_y := lerpf(0.91, 0.54, pow(backness, 0.75))
+			var y := lerpf(low_y, 1.05, v)
+
+			var flare := (1.0 - v)
+			var wave := sin(theta * 7.0) * 0.010 * flare * backness
+			var rx := lerpf(0.088, 0.245, pow(1.0 - v * 0.82, 0.85)) + wave
+			var rz := lerpf(0.076, 0.205, pow(1.0 - v * 0.82, 0.85)) + wave
+			var z_shift := -0.045 * flare * backness
+
+			var sec := 1.0 if (v < 0.14 or v > 0.86) else 0.0
+			var w: Dictionary
+			if y > 0.86:
+				w = {B_CHEST: 0.88, B_NECK: 0.12}
+			elif y > 0.70:
+				w = {B_CHEST: 0.55, B_SPINE: 0.45}
+			else:
+				w = {B_SPINE: 0.45, B_HIPS: 0.55}
+
+			row_pos.append(Vector3(rx * sin_t, y, rz * cos_t + z_shift))
+			row_uv.append(Vector2(u, v))
+			row_col.append(Color(lerpf(0.92, 1.0, v), sec, 0.0, 1.0))
+			row_w.append(w)
+
+		grid_pos.append(row_pos)
+		grid_uv.append(row_uv)
+		grid_col.append(row_col)
+		grid_w.append(row_w)
+
+	_emit_grid(st, grid_pos, grid_uv, grid_col, grid_w, false)
+
+	# Front gem brooch clasp!
+	var brooch_rings: Array[Dictionary] = [
+		_y_ring(Vector3(0, 0.96, 0.112), 0.022, 0.014, Color(1.0, 0.0, 1.0, 1), {B_CHEST: 1.0}),
+		_y_ring(Vector3(0, 0.99, 0.114), 0.024, 0.015, Color(1.0, 0.0, 1.0, 1), {B_CHEST: 1.0}),
+	]
+	_add_loft(st, brooch_rings, 10, true, true)
+
+
+static func _build_acc_beret(st: SurfaceTool) -> void:
+	# Cute tilted anime artist/villager beret perched on Head!
+	var tilt := Basis(Vector3(0, 0, 1), -0.24) * Basis(Vector3(1, 0, 0), -0.12)
+	var base_c := Vector3(0.022, 1.445, -0.012)
+	var right_v := (tilt * Vector3.RIGHT).normalized()
+	var up_v := (tilt * Vector3.UP).normalized()
+	var fwd_v := (tilt * Vector3.BACK).normalized()
+
+	var profiles := [
+		{"h": -0.015, "r": 0.142, "sec": 1.0, "det": 0.0},
+		{"h": 0.005, "r": 0.146, "sec": 1.0, "det": 0.0},
+		{"h": 0.022, "r": 0.192, "sec": 0.0, "det": 0.0},
+		{"h": 0.052, "r": 0.205, "sec": 0.0, "det": 0.0},
+		{"h": 0.078, "r": 0.155, "sec": 0.0, "det": 0.0},
+		{"h": 0.092, "r": 0.032, "sec": 0.0, "det": 0.0},
+		{"h": 0.116, "r": 0.009, "sec": 0.0, "det": 1.0}, # Little beret stem!
+	]
+	var rings: Array[Dictionary] = []
+	for p in profiles:
+		rings.append({
+			"center": base_c + up_v * float(p["h"]),
+			"right": right_v,
+			"forward": fwd_v,
+			"rx": float(p["r"]),
+			"rz": float(p["r"]) * 0.96,
+			"color": Color(0.98, float(p["sec"]), float(p["det"]), 1.0),
+			"weights": {B_HEAD: 1.0},
+		})
+	_add_loft(st, rings, 22, false, true)
+
+
+static func _build_acc_witch_hat(st: SurfaceTool) -> void:
+	# Wide-brim curved-cone anime witch/mage hat with ribbon band!
+	var tilt := Basis(Vector3(1, 0, 0), -0.10) * Basis(Vector3(0, 0, 1), 0.06)
+	var base_c := Vector3(0.0, 1.435, -0.010)
+	var right_v := (tilt * Vector3.RIGHT).normalized()
+	var up_v := (tilt * Vector3.UP).normalized()
+	var fwd_v := (tilt * Vector3.BACK).normalized()
+
+	var specs := [
+		{"off": Vector3(0, -0.012, 0), "r": 0.305, "sec": 1.0, "det": 0.0}, # Outer brim edge
+		{"off": Vector3(0, 0.006, 0), "r": 0.295, "sec": 0.0, "det": 0.0},
+		{"off": Vector3(0, 0.020, 0), "r": 0.165, "sec": 0.0, "det": 0.0},
+		{"off": Vector3(0, 0.025, 0), "r": 0.158, "sec": 1.0, "det": 0.0}, # Hatband!
+		{"off": Vector3(0, 0.058, 0), "r": 0.148, "sec": 1.0, "det": 0.0}, # Hatband!
+		{"off": Vector3(0, 0.065, 0), "r": 0.142, "sec": 0.0, "det": 0.0},
+		{"off": Vector3(0, 0.155, -0.018), "r": 0.095, "sec": 0.0, "det": 0.0},
+		{"off": Vector3(0.018, 0.245, -0.065), "r": 0.048, "sec": 0.0, "det": 0.0},
+		{"off": Vector3(0.045, 0.295, -0.135), "r": 0.012, "sec": 0.0, "det": 1.0}, # Curved tip star/bell!
+	]
+	var rings: Array[Dictionary] = []
+	for s in specs:
+		var local_off: Vector3 = s["off"]
+		rings.append({
+			"center": base_c + right_v * local_off.x + up_v * local_off.y + fwd_v * local_off.z,
+			"right": right_v,
+			"forward": fwd_v,
+			"rx": float(s["r"]),
+			"rz": float(s["r"]) * 0.96,
+			"color": Color(0.98, float(s["sec"]), float(s["det"]), 1.0),
+			"weights": {B_HEAD: 1.0},
+		})
+	_add_loft(st, rings, 24, true, true)
+
+
+static func _build_acc_scarf(st: SurfaceTool) -> void:
+	# Chunky cozy anime wrapped neck scarf + hanging striped tail!
+	var wrap_rings: Array[Dictionary] = [
+		_y_ring(Vector3(0, 1.015, 0.005), 0.112, 0.098, Color(0.92, 0.0, 0.0, 1), {B_CHEST: 0.70, B_NECK: 0.30}),
+		_y_ring(Vector3(0, 1.055, 0.008), 0.122, 0.108, Color(1.00, 0.0, 0.0, 1), {B_CHEST: 0.45, B_NECK: 0.55}),
+		_y_ring(Vector3(0, 1.095, 0.006), 0.116, 0.102, Color(1.00, 1.0, 0.0, 1), {B_NECK: 0.75, B_HEAD: 0.25}),
+		_y_ring(Vector3(0, 1.120, 0.004), 0.095, 0.085, Color(0.95, 0.0, 0.0, 1), {B_NECK: 0.70, B_HEAD: 0.30}),
+	]
+	_add_loft(st, wrap_rings, 18, true, true)
+
+	# Hanging scarf tail over front-left chest
+	var tail_pts: Array[Vector3] = [
+		Vector3(0.042, 1.03, 0.095),
+		Vector3(0.052, 0.93, 0.122),
+		Vector3(0.058, 0.83, 0.124),
+		Vector3(0.055, 0.76, 0.118),
+	]
+	var tail_cols: Array[Color] = [
+		Color(0.96, 0.0, 0.0, 1),
+		Color(1.00, 0.0, 0.0, 1),
+		Color(1.00, 1.0, 0.0, 1),
+		Color(1.00, 0.0, 1.0, 1),
+	]
+	_add_swept_chain_colored(
+		st,
+		tail_pts,
+		[0.032, 0.038, 0.040, 0.036],
+		[0.016, 0.016, 0.015, 0.012],
+		tail_cols,
+		[{B_CHEST: 1.0}, {B_CHEST: 1.0}, {B_CHEST: 0.75, B_SPINE: 0.25}, {B_CHEST: 0.5, B_SPINE: 0.5}],
+		10, true, true
+	)
 
 
 # ─── Low-Level Loft / Sweep / Skinning Geometry Helpers ──────────────────────

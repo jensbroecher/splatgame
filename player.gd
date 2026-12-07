@@ -28,14 +28,10 @@ func _ready() -> void:
 	if child_visual:
 		_model_forward_sign = -1.0 if child_visual.transform.basis.z.z < 0.0 else 1.0
 
-	if Engine.has_singleton("DialogueManager"):
-		var dm: Node = Engine.get_singleton("DialogueManager")
-		dm.dialogue_started.connect(_on_dialogue_started)
-		dm.dialogue_ended.connect(_on_dialogue_ended)
-	elif has_node("/root/DialogueManager"):
-		var dm: Node = get_node("/root/DialogueManager")
-		dm.dialogue_started.connect(_on_dialogue_started)
-		dm.dialogue_ended.connect(_on_dialogue_ended)
+	if has_node("/root/DialogueSystem"):
+		var ds: Node = get_node("/root/DialogueSystem")
+		ds.dialogue_started.connect(_on_dialogue_started)
+		ds.dialogue_ended.connect(_on_dialogue_ended)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -43,7 +39,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey:
 		var ke := event as InputEventKey
-		if ke.pressed and not ke.echo and (ke.physical_keycode == KEY_F or ke.physical_keycode == KEY_E):
+		if ke.pressed and not ke.echo and ke.physical_keycode == KEY_F:
 			if is_on_floor() and anime_character:
 				anime_character.play_wave()
 
@@ -106,11 +102,11 @@ func _physics_process(delta: float) -> void:
 		anime_character.update_locomotion(planar, is_on_floor(), velocity.y, walk_speed, run_threshold)
 
 
-func _on_dialogue_started(_resource) -> void:
+func _on_dialogue_started() -> void:
 	is_in_dialogue = true
 	if anime_character and is_on_floor():
 		anime_character.play_wave()
 
 
-func _on_dialogue_ended(_resource) -> void:
+func _on_dialogue_ended() -> void:
 	is_in_dialogue = false
