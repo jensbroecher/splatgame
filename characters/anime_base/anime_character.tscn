@@ -1,0 +1,28 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://characters/anime_base/anime_character.gd" id="1_achar"]
+
+[node name="AnimeCharacter" type="Node3D"]
+script = ExtResource("1_achar")
+
+[node name="GeneralSkeleton" type="Skeleton3D" parent="."]
+
+[node name="BodyMesh" type="MeshInstance3D" parent="."]
+skeleton = NodePath("../GeneralSkeleton")
+
+[node name="HeadMesh" type="MeshInstance3D" parent="."]
+skeleton = NodePath("../GeneralSkeleton")
+
+[node name="HairMesh" type="MeshInstance3D" parent="."]
+skeleton = NodePath("../GeneralSkeleton")
+
+[node name="TopMesh" type="MeshInstance3D" parent="."]
+skeleton = NodePath("../GeneralSkeleton")
+
+[node name="BottomMesh" type="MeshInstance3D" parent="."]
+skeleton = NodePath("../GeneralSkeleton")
+
+[node name="ShoesMesh" type="MeshInstance3D" parent="."]
+skeleton = NodePath("../GeneralSkeleton")
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]

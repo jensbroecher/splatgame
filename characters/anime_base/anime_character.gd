@@ -1,0 +1,528 @@
+@tool
+class_name AnimeCharacter
+extends Node3D
+
+## Modular anime base character controller (@tool).
+## Generates & skins clean procedural meshes + opaque cel/face shaders + full AnimationLibrary.
+## Works live in the Godot 3D Editor Inspector and at runtime for Player & NPCs.
+
+const CEL_SHADER := preload("res://characters/anime_base/anime_cel.gdshader")
+const FACE_SHADER := preload("res://characters/anime_base/anime_face.gdshader")
+const MeshBuilder := preload("res://characters/anime_base/anime_mesh_builder.gd")
+const AnimBuilder := preload("res://characters/anime_base/anime_animation_builder.gd")
+
+enum CharacterPreset {
+	CUSTOM = 0,
+	SKY_ADVENTURER = 1,
+	SAKURA_STUDENT = 2,
+	FOREST_RANGER = 3,
+	COZY_STREETWEAR = 4,
+	SUNSET_MAGE = 5,
+}
+
+@export var preset: CharacterPreset = CharacterPreset.SKY_ADVENTURER:
+	set(v):
+		preset = v
+		if v != CharacterPreset.CUSTOM:
+			_apply_preset_values(v)
+			notify_property_list_changed()
+		_queue_rebuild()
+
+@export_group("Wardrobe & Hair")
+@export var hair_style: MeshBuilder.HairStyle = MeshBuilder.HairStyle.SPIKY_LAYERED:
+	set(v):
+		hair_style = v
+		_queue_rebuild()
+
+@export var top_style: MeshBuilder.TopStyle = MeshBuilder.TopStyle.TUNIC_BELTED:
+	set(v):
+		top_style = v
+		_queue_rebuild()
+
+@export var bottom_style: MeshBuilder.BottomStyle = MeshBuilder.BottomStyle.ADVENTURER_SHORTS:
+	set(v):
+		bottom_style = v
+		_queue_rebuild()
+
+@export var shoe_style: MeshBuilder.ShoeStyle = MeshBuilder.ShoeStyle.ADVENTURER_BOOTS:
+	set(v):
+		shoe_style = v
+		_queue_rebuild()
+
+@export_group("Body & Face")
+@export var skin_color: Color = Color(0.99, 0.87, 0.80, 1.0):
+	set(v):
+		skin_color = v
+		_update_materials()
+
+@export var eye_color: Color = Color(0.20, 0.56, 0.90, 1.0):
+	set(v):
+		eye_color = v
+		_update_materials()
+
+@export_range(0.0, 1.0, 0.01) var blush_strength: float = 0.34:
+	set(v):
+		blush_strength = v
+		_update_materials()
+
+@export_range(0.80, 1.20, 0.01) var eye_scale: float = 1.0:
+	set(v):
+		eye_scale = v
+		_update_materials()
+
+@export_group("Hair Colors")
+@export var hair_color: Color = Color(0.34, 0.21, 0.16, 1.0):
+	set(v):
+		hair_color = v
+		_update_materials()
+
+@export var hair_tip_color: Color = Color(0.54, 0.35, 0.24, 1.0):
+	set(v):
+		hair_tip_color = v
+		_update_materials()
+
+@export var hair_accessory_color: Color = Color(0.90, 0.32, 0.36, 1.0):
+	set(v):
+		hair_accessory_color = v
+		_update_materials()
+
+@export_group("Outfit Colors")
+@export var top_primary_color: Color = Color(0.23, 0.45, 0.78, 1.0):
+	set(v):
+		top_primary_color = v
+		_update_materials()
+
+@export var top_secondary_color: Color = Color(0.95, 0.94, 0.90, 1.0):
+	set(v):
+		top_secondary_color = v
+		_update_materials()
+
+@export var top_detail_color: Color = Color(0.88, 0.70, 0.26, 1.0):
+	set(v):
+		top_detail_color = v
+		_update_materials()
+
+@export var bottom_primary_color: Color = Color(0.22, 0.26, 0.35, 1.0):
+	set(v):
+		bottom_primary_color = v
+		_update_materials()
+
+@export var bottom_secondary_color: Color = Color(0.86, 0.84, 0.78, 1.0):
+	set(v):
+		bottom_secondary_color = v
+		_update_materials()
+
+@export var shoe_primary_color: Color = Color(0.38, 0.23, 0.15, 1.0):
+	set(v):
+		shoe_primary_color = v
+		_update_materials()
+
+@export var shoe_secondary_color: Color = Color(0.88, 0.84, 0.76, 1.0):
+	set(v):
+		shoe_secondary_color = v
+		_update_materials()
+
+@export var shoe_detail_color: Color = Color(0.88, 0.72, 0.28, 1.0):
+	set(v):
+		shoe_detail_color = v
+		_update_materials()
+
+@export_group("Animation & Expression")
+@export var auto_blink: bool = true
+@export_enum("idle", "walk", "run", "jump", "fall", "wave") var editor_preview_anim: String = "idle":
+	set(v):
+		editor_preview_anim = v
+		if Engine.is_editor_hint() and _anim_player and _anim_player.has_animation(v):
+			_anim_player.play(v)
+
+var _skeleton: Skeleton3D
+var _skin: Skin
+var _head_mi: MeshInstance3D
+var _body_mi: MeshInstance3D
+var _hair_mi: MeshInstance3D
+var _top_mi: MeshInstance3D
+var _bottom_mi: MeshInstance3D
+var _shoes_mi: MeshInstance3D
+var _anim_player: AnimationPlayer
+
+var _face_mat: ShaderMaterial
+var _body_mat: ShaderMaterial
+var _hair_mat: ShaderMaterial
+var _top_mat: ShaderMaterial
+var _bottom_mat: ShaderMaterial
+var _shoes_mat: ShaderMaterial
+
+var _rebuild_pending: bool = false
+var _blink_timer: float = 2.8
+var _blink_phase: float = -1.0
+var _blink_duration: float = 0.14
+var _happy_timer: float = 0.0
+var _is_waving: bool = false
+
+
+func _ready() -> void:
+	_rebuild_now()
+	if _anim_player:
+		var start_anim := editor_preview_anim if Engine.is_editor_hint() else "idle"
+		if _anim_player.has_animation(start_anim):
+			_anim_player.play(start_anim)
+
+
+func _process(delta: float) -> void:
+	if _rebuild_pending:
+		_rebuild_now()
+
+	_update_face_animation(delta)
+
+	if _is_waving and _anim_player:
+		if not _anim_player.is_playing() or _anim_player.current_animation != "wave":
+			_is_waving = false
+
+
+# ─── Public Animation & Emote API ────────────────────────────────────────────
+
+func get_animation_player() -> AnimationPlayer:
+	return _anim_player
+
+
+func is_playing_action() -> bool:
+	return _is_waving
+
+
+func play_wave() -> void:
+	if _anim_player == null or not _anim_player.has_animation("wave"):
+		return
+	_is_waving = true
+	_happy_timer = 1.45
+	_anim_player.speed_scale = 1.0
+	_anim_player.play("wave", 0.16)
+
+
+func update_locomotion(planar_speed: float, on_floor: bool, vel_y: float, walk_ref: float = 3.2, run_threshold: float = 4.6) -> void:
+	if _anim_player == null:
+		return
+
+	# Cancel wave immediately if the player starts moving or jumps
+	if _is_waving:
+		if planar_speed > 0.35 or not on_floor:
+			_is_waving = false
+			_happy_timer = 0.0
+		else:
+			return
+
+	if not on_floor:
+		_anim_player.speed_scale = 1.0
+		if vel_y > 0.8:
+			if _anim_player.current_animation != "jump":
+				_anim_player.play("jump", 0.12)
+		else:
+			if _anim_player.current_animation != "fall":
+				_anim_player.play("fall", 0.20)
+		return
+
+	if planar_speed > run_threshold:
+		var run_scale := clampf(planar_speed / 6.0, 0.80, 1.35)
+		if _anim_player.current_animation != "run":
+			_anim_player.play("run", 0.16)
+		_anim_player.speed_scale = run_scale
+	elif planar_speed > 0.28:
+		var walk_scale := clampf(planar_speed / maxf(walk_ref, 0.1), 0.65, 1.40)
+		if _anim_player.current_animation != "walk":
+			_anim_player.play("walk", 0.18)
+		_anim_player.speed_scale = walk_scale
+	else:
+		if _anim_player.current_animation != "idle":
+			_anim_player.play("idle", 0.22)
+		_anim_player.speed_scale = 1.0
+
+
+# ─── Blinking & Expression Logic ─────────────────────────────────────────────
+
+func _update_face_animation(delta: float) -> void:
+	if _face_mat == null:
+		return
+
+	if _happy_timer > 0.0:
+		_happy_timer = maxf(0.0, _happy_timer - delta)
+		var happy_w := smoothstep(0.0, 0.18, _happy_timer)
+		_face_mat.set_shader_parameter("happy_eyes", 1.0 if _happy_timer > 0.2 else 0.0)
+		_face_mat.set_shader_parameter("smile", lerpf(0.25, 0.92, happy_w))
+		_face_mat.set_shader_parameter("blink", 0.0)
+		return
+	else:
+		_face_mat.set_shader_parameter("happy_eyes", 0.0)
+		_face_mat.set_shader_parameter("smile", 0.25)
+
+	if not auto_blink:
+		_face_mat.set_shader_parameter("blink", 0.0)
+		return
+
+	if _blink_phase >= 0.0:
+		_blink_phase += delta / _blink_duration
+		if _blink_phase >= 1.0:
+			_blink_phase = -1.0
+			_face_mat.set_shader_parameter("blink", 0.0)
+			# Occasional cute double-blink!
+			_blink_timer = 0.16 if randf() < 0.18 else randf_range(2.4, 5.0)
+		else:
+			var b := sin(_blink_phase * PI)
+			_face_mat.set_shader_parameter("blink", clampf(b * 1.12, 0.0, 1.0))
+	else:
+		_blink_timer -= delta
+		if _blink_timer <= 0.0:
+			_blink_phase = 0.0
+
+
+# ─── Node Setup, Mesh Building & Materials ───────────────────────────────────
+
+func _queue_rebuild() -> void:
+	_rebuild_pending = true
+	if is_inside_tree():
+		call_deferred("_deferred_rebuild")
+
+
+func _deferred_rebuild() -> void:
+	if _rebuild_pending:
+		_rebuild_now()
+
+
+func _rebuild_now() -> void:
+	_rebuild_pending = false
+	_ensure_nodes()
+	_ensure_materials()
+
+	MeshBuilder.populate_skeleton(_skeleton)
+	_skin = _skeleton.create_skin_from_rest_transforms()
+
+	_head_mi.mesh = MeshBuilder.build_head_mesh()
+	_body_mi.mesh = MeshBuilder.build_body_mesh_filtered(top_style, bottom_style, shoe_style)
+	_hair_mi.mesh = MeshBuilder.build_hair_mesh(hair_style)
+	_top_mi.mesh = MeshBuilder.build_top_mesh(top_style)
+	_bottom_mi.mesh = MeshBuilder.build_bottom_mesh(bottom_style)
+	_shoes_mi.mesh = MeshBuilder.build_shoes_mesh(shoe_style)
+
+	for mi in [_head_mi, _body_mi, _hair_mi, _top_mi, _bottom_mi, _shoes_mi]:
+		mi.skin = _skin
+		mi.skeleton = mi.get_path_to(_skeleton)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+	_head_mi.material_override = _face_mat
+	_body_mi.material_override = _body_mat
+	_hair_mi.material_override = _hair_mat
+	_top_mi.material_override = _top_mat
+	_bottom_mi.material_override = _bottom_mat
+	_shoes_mi.material_override = _shoes_mat
+
+	_update_materials()
+	_rebuild_animations()
+
+
+func _ensure_nodes() -> void:
+	_skeleton = _get_or_make_node("GeneralSkeleton", "Skeleton3D") as Skeleton3D
+	_body_mi = _get_or_make_node("BodyMesh", "MeshInstance3D") as MeshInstance3D
+	_head_mi = _get_or_make_node("HeadMesh", "MeshInstance3D") as MeshInstance3D
+	_hair_mi = _get_or_make_node("HairMesh", "MeshInstance3D") as MeshInstance3D
+	_top_mi = _get_or_make_node("TopMesh", "MeshInstance3D") as MeshInstance3D
+	_bottom_mi = _get_or_make_node("BottomMesh", "MeshInstance3D") as MeshInstance3D
+	_shoes_mi = _get_or_make_node("ShoesMesh", "MeshInstance3D") as MeshInstance3D
+	_anim_player = _get_or_make_node("AnimationPlayer", "AnimationPlayer") as AnimationPlayer
+
+
+func _get_or_make_node(node_name: String, type_name: String) -> Node:
+	var existing := get_node_or_null(node_name)
+	if existing != null:
+		return existing
+	var n: Node
+	match type_name:
+		"Skeleton3D":
+			n = Skeleton3D.new()
+		"MeshInstance3D":
+			n = MeshInstance3D.new()
+		"AnimationPlayer":
+			n = AnimationPlayer.new()
+		_:
+			n = Node3D.new()
+	n.name = node_name
+	add_child(n)
+	return n
+
+
+func _ensure_materials() -> void:
+	if _face_mat == null:
+		_face_mat = ShaderMaterial.new()
+		_face_mat.shader = FACE_SHADER
+	if _body_mat == null:
+		_body_mat = ShaderMaterial.new()
+		_body_mat.shader = CEL_SHADER
+	if _hair_mat == null:
+		_hair_mat = ShaderMaterial.new()
+		_hair_mat.shader = CEL_SHADER
+	if _top_mat == null:
+		_top_mat = ShaderMaterial.new()
+		_top_mat.shader = CEL_SHADER
+	if _bottom_mat == null:
+		_bottom_mat = ShaderMaterial.new()
+		_bottom_mat.shader = CEL_SHADER
+	if _shoes_mat == null:
+		_shoes_mat = ShaderMaterial.new()
+		_shoes_mat.shader = CEL_SHADER
+
+
+func _update_materials() -> void:
+	if _face_mat == null:
+		return
+
+	var skin_shadow := Color(0.88, 0.65, 0.62, 1.0)
+	_face_mat.set_shader_parameter("skin_color", skin_color)
+	_face_mat.set_shader_parameter("skin_shadow_tint", skin_shadow)
+	_face_mat.set_shader_parameter("eye_color", eye_color)
+	_face_mat.set_shader_parameter("brow_color", hair_color.darkened(0.22))
+	_face_mat.set_shader_parameter("blush_strength", blush_strength)
+	_face_mat.set_shader_parameter("eye_scale", eye_scale)
+
+	_body_mat.set_shader_parameter("primary_color", skin_color)
+	_body_mat.set_shader_parameter("secondary_color", skin_color)
+	_body_mat.set_shader_parameter("detail_color", skin_color)
+	_body_mat.set_shader_parameter("shadow_tint", skin_shadow)
+	_body_mat.set_shader_parameter("hair_sheen", 0.0)
+	_body_mat.set_shader_parameter("rim_strength", 0.16)
+
+	_hair_mat.set_shader_parameter("primary_color", hair_color)
+	_hair_mat.set_shader_parameter("secondary_color", hair_tip_color)
+	_hair_mat.set_shader_parameter("detail_color", hair_accessory_color)
+	_hair_mat.set_shader_parameter("shadow_tint", Color(0.68, 0.62, 0.80, 1.0))
+	_hair_mat.set_shader_parameter("hair_sheen", 0.42)
+	_hair_mat.set_shader_parameter("rim_strength", 0.25)
+
+	_top_mat.set_shader_parameter("primary_color", top_primary_color)
+	_top_mat.set_shader_parameter("secondary_color", top_secondary_color)
+	_top_mat.set_shader_parameter("detail_color", top_detail_color)
+	_top_mat.set_shader_parameter("shadow_tint", Color(0.68, 0.65, 0.82, 1.0))
+	_top_mat.set_shader_parameter("hair_sheen", 0.0)
+
+	_bottom_mat.set_shader_parameter("primary_color", bottom_primary_color)
+	_bottom_mat.set_shader_parameter("secondary_color", bottom_secondary_color)
+	_bottom_mat.set_shader_parameter("detail_color", top_detail_color)
+	_bottom_mat.set_shader_parameter("shadow_tint", Color(0.66, 0.64, 0.80, 1.0))
+	_bottom_mat.set_shader_parameter("hair_sheen", 0.0)
+
+	_shoes_mat.set_shader_parameter("primary_color", shoe_primary_color)
+	_shoes_mat.set_shader_parameter("secondary_color", shoe_secondary_color)
+	_shoes_mat.set_shader_parameter("detail_color", shoe_detail_color)
+	_shoes_mat.set_shader_parameter("shadow_tint", Color(0.66, 0.64, 0.78, 1.0))
+	_shoes_mat.set_shader_parameter("hair_sheen", 0.08)
+
+
+func _rebuild_animations() -> void:
+	if _anim_player == null:
+		return
+	_anim_player.root_node = _anim_player.get_path_to(self)
+	var cur := _anim_player.current_animation
+	if _anim_player.has_animation_library(""):
+		_anim_player.remove_animation_library("")
+	var lib: AnimationLibrary = AnimBuilder.build_library("GeneralSkeleton")
+	_anim_player.add_animation_library("", lib)
+	if cur != "" and _anim_player.has_animation(cur):
+		_anim_player.play(cur)
+	elif _anim_player.has_animation("idle"):
+		_anim_player.play("idle")
+
+
+# ─── Built-in Anime Character Presets ────────────────────────────────────────
+
+func _apply_preset_values(p: CharacterPreset) -> void:
+	match p:
+		CharacterPreset.SKY_ADVENTURER:
+			hair_style = MeshBuilder.HairStyle.SPIKY_LAYERED
+			top_style = MeshBuilder.TopStyle.TUNIC_BELTED
+			bottom_style = MeshBuilder.BottomStyle.ADVENTURER_SHORTS
+			shoe_style = MeshBuilder.ShoeStyle.ADVENTURER_BOOTS
+			skin_color = Color(0.99, 0.87, 0.80)
+			eye_color = Color(0.20, 0.56, 0.90)
+			hair_color = Color(0.35, 0.22, 0.16)
+			hair_tip_color = Color(0.55, 0.36, 0.24)
+			hair_accessory_color = Color(0.88, 0.32, 0.32)
+			top_primary_color = Color(0.23, 0.45, 0.78)
+			top_secondary_color = Color(0.95, 0.94, 0.90)
+			top_detail_color = Color(0.88, 0.70, 0.26)
+			bottom_primary_color = Color(0.22, 0.26, 0.35)
+			bottom_secondary_color = Color(0.88, 0.85, 0.78)
+			shoe_primary_color = Color(0.38, 0.23, 0.15)
+			shoe_secondary_color = Color(0.88, 0.84, 0.76)
+			shoe_detail_color = Color(0.88, 0.72, 0.28)
+
+		CharacterPreset.SAKURA_STUDENT:
+			hair_style = MeshBuilder.HairStyle.BOB_CUT
+			top_style = MeshBuilder.TopStyle.SAILOR_BLOUSE
+			bottom_style = MeshBuilder.BottomStyle.PLEATED_SKIRT
+			shoe_style = MeshBuilder.ShoeStyle.LOAFERS_SOCKS
+			skin_color = Color(1.0, 0.89, 0.84)
+			eye_color = Color(0.76, 0.34, 0.58)
+			hair_color = Color(0.94, 0.62, 0.70)
+			hair_tip_color = Color(0.99, 0.78, 0.84)
+			hair_accessory_color = Color(0.92, 0.25, 0.38)
+			top_primary_color = Color(0.96, 0.96, 0.98)
+			top_secondary_color = Color(0.18, 0.25, 0.42)
+			top_detail_color = Color(0.88, 0.24, 0.32)
+			bottom_primary_color = Color(0.18, 0.25, 0.42)
+			bottom_secondary_color = Color(0.95, 0.95, 0.98)
+			shoe_primary_color = Color(0.28, 0.18, 0.15)
+			shoe_secondary_color = Color(0.96, 0.96, 0.98)
+			shoe_detail_color = Color(0.16, 0.12, 0.10)
+
+		CharacterPreset.FOREST_RANGER:
+			hair_style = MeshBuilder.HairStyle.LONG_PONYTAIL
+			top_style = MeshBuilder.TopStyle.TUNIC_BELTED
+			bottom_style = MeshBuilder.BottomStyle.TAPERED_PANTS
+			shoe_style = MeshBuilder.ShoeStyle.ADVENTURER_BOOTS
+			skin_color = Color(0.97, 0.84, 0.76)
+			eye_color = Color(0.22, 0.72, 0.46)
+			hair_color = Color(0.88, 0.72, 0.38)
+			hair_tip_color = Color(0.96, 0.86, 0.58)
+			hair_accessory_color = Color(0.22, 0.62, 0.40)
+			top_primary_color = Color(0.24, 0.52, 0.34)
+			top_secondary_color = Color(0.92, 0.88, 0.76)
+			top_detail_color = Color(0.78, 0.56, 0.24)
+			bottom_primary_color = Color(0.32, 0.27, 0.22)
+			bottom_secondary_color = Color(0.74, 0.68, 0.56)
+			shoe_primary_color = Color(0.30, 0.20, 0.14)
+			shoe_secondary_color = Color(0.78, 0.72, 0.58)
+			shoe_detail_color = Color(0.82, 0.66, 0.26)
+
+		CharacterPreset.COZY_STREETWEAR:
+			hair_style = MeshBuilder.HairStyle.TWIN_TAILS
+			top_style = MeshBuilder.TopStyle.HOODIE_JACKET
+			bottom_style = MeshBuilder.BottomStyle.PLEATED_SKIRT
+			shoe_style = MeshBuilder.ShoeStyle.SNEAKERS
+			skin_color = Color(0.99, 0.88, 0.82)
+			eye_color = Color(0.22, 0.74, 0.78)
+			hair_color = Color(0.24, 0.26, 0.38)
+			hair_tip_color = Color(0.42, 0.68, 0.82)
+			hair_accessory_color = Color(0.96, 0.46, 0.52)
+			top_primary_color = Color(0.68, 0.58, 0.88)
+			top_secondary_color = Color(0.97, 0.96, 0.99)
+			top_detail_color = Color(0.98, 0.82, 0.38)
+			bottom_primary_color = Color(0.22, 0.22, 0.28)
+			bottom_secondary_color = Color(0.68, 0.58, 0.88)
+			shoe_primary_color = Color(0.94, 0.44, 0.52)
+			shoe_secondary_color = Color(0.97, 0.97, 0.99)
+			shoe_detail_color = Color(0.97, 0.97, 0.99)
+
+		CharacterPreset.SUNSET_MAGE:
+			hair_style = MeshBuilder.HairStyle.LONG_PONYTAIL
+			top_style = MeshBuilder.TopStyle.SAILOR_BLOUSE
+			bottom_style = MeshBuilder.BottomStyle.LONG_SKIRT
+			shoe_style = MeshBuilder.ShoeStyle.ADVENTURER_BOOTS
+			skin_color = Color(0.98, 0.86, 0.81)
+			eye_color = Color(0.92, 0.52, 0.22)
+			hair_color = Color(0.90, 0.90, 0.95)
+			hair_tip_color = Color(0.76, 0.72, 0.92)
+			hair_accessory_color = Color(0.90, 0.68, 0.24)
+			top_primary_color = Color(0.32, 0.20, 0.44)
+			top_secondary_color = Color(0.92, 0.86, 0.76)
+			top_detail_color = Color(0.92, 0.36, 0.32)
+			bottom_primary_color = Color(0.24, 0.16, 0.34)
+			bottom_secondary_color = Color(0.90, 0.72, 0.32)
+			shoe_primary_color = Color(0.22, 0.15, 0.24)
+			shoe_secondary_color = Color(0.88, 0.74, 0.42)
+			shoe_detail_color = Color(0.92, 0.76, 0.30)
