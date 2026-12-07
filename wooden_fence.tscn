@@ -1,0 +1,20 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/gdgs/runtime/nodes/gaussian_splat_node.gd" id="1_gs"]
+[ext_resource type="Resource" path="res://splats/woodenfence.splat" id="2_splat"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_fence"]
+size = Vector3(0.08, 0.38, 0.96)
+
+[node name="WoodenFence" type="Node3D"]
+
+[node name="GaussianSplatNode" type="VisualInstance3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0.002, 0.172, -0.003)
+script = ExtResource("1_gs")
+gaussian = ExtResource("2_splat")
+
+[node name="CollisionBody" type="StaticBody3D" parent="."]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="CollisionBody"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.19, 0)
+shape = SubResource("BoxShape3D_fence")

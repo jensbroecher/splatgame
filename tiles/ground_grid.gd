@@ -10,7 +10,7 @@ extends GridMap
 ## - Native two-way sync with GridMapEditor floor (Q/E), Undo/Redo safe, plus
 ##   Auto-Smooth & Align pass and API hooks for the Ground Tools editor plugin.
 
-const LIBRARY_VERSION := 6
+const LIBRARY_VERSION := 7
 const LIBRARY_CACHE_PATH := "res://tiles/ground_mesh_library.res"
 
 # Group 1: Ground Biomes (0..14)
@@ -145,8 +145,8 @@ const CELL := 2.0
 const WATER_SURFACE_Y := -0.18
 const EMPTY_ID := 255
 
-# Non-uniform stops for flat ground tiles: dense near bevel borders, lean in center (10x10 quads)
-const FLAT_STOPS := [0.0, 0.04, 0.08, 0.14, 0.24, 0.50, 0.76, 0.86, 0.92, 0.96, 1.0]
+# Non-uniform stops for flat ground tiles: dense across [0..0.11] bevel arc with exact 0.11/0.89 tangent ring (14x14 quads)
+const FLAT_STOPS := [0.0, 0.02, 0.045, 0.075, 0.11, 0.15, 0.24, 0.50, 0.76, 0.85, 0.89, 0.925, 0.955, 0.98, 1.0]
 
 @export var texture_world_size: float = 12.0:
 	set(value):
@@ -244,8 +244,7 @@ func _reset_floor() -> void:
 func force_rebuild_library() -> void:
 	_material = _make_material()
 	var lib := _build_fresh_library()
-	if Engine.is_editor_hint():
-		_save_library_cache(lib)
+	_save_library_cache(lib)
 	mesh_library = lib
 	_rebuild_id_map()
 
@@ -1846,13 +1845,14 @@ func _rebuild_bridge_water(cells: Array, top: Dictionary) -> void:
 		has_any = true
 		var o := map_to_local(cell)
 		var wy := o.y + WATER_SURFACE_Y
+		var part_g := 6.0 / 255.0
 		_emit_quad(
 			st,
 			Vector3(o.x - hx, wy, o.z - hz), Vector3(o.x + hx, wy, o.z - hz),
 			Vector3(o.x + hx, wy, o.z + hz), Vector3(o.x - hx, wy, o.z + hz),
 			Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP,
-			Color(id_r, 0.0, 0.0, 0.0), Color(id_r, 0.0, 1.0, 0.0),
-			Color(id_r, 0.0, 1.0, 1.0), Color(id_r, 0.0, 0.0, 1.0)
+			Color(id_r, part_g, 0.0, 0.0), Color(id_r, part_g, 1.0, 0.0),
+			Color(id_r, part_g, 1.0, 1.0), Color(id_r, part_g, 0.0, 1.0)
 		)
 
 	if has_any:
@@ -1934,45 +1934,46 @@ func _rebuild_cliffs(top: Dictionary) -> void:
 		var wall_n := bevel_n and (top_y - n_north >= 0.28)
 		var wall_s := bevel_s and (top_y - n_south >= 0.28)
 
-		# East edge (+X)
+		var mask_e := _compute_flat_cliff_mask(top[xz + Vector2i(1, 0)], top) if (has_e and top[xz + Vector2i(1, 0)].y == cell.y) else 0
+		var mask_w := _compute_flat_cliff_mask(top[xz + Vector2i(-1, 0)], top) if (has_w and top[xz + Vector2i(-1, 0)].y == cell.y) else 0
+		var mask_n := _compute_flat_cliff_mask(top[xz + Vector2i(0, -1)], top) if (has_n and top[xz + Vector2i(0, -1)].y == cell.y) else 0
+		var mask_s := _compute_flat_cliff_mask(top[xz + Vector2i(0, 1)], top) if (has_s and top[xz + Vector2i(0, 1)].y == cell.y) else 0
+
+		# East edge (+X): u runs North (-hz, t=0) -> South (+hz, t=1)
+		var taper_e_n := (not bevel_n) and ((mask_n & 2) == 0)
+		var taper_e_s := (not bevel_s) and ((mask_s & 2) == 0)
 		if has_e and (is_heightfield_slope_or_cliff(get_cell_item(top[xz + Vector2i(1, 0)])) or get_cell_item(top[xz + Vector2i(1, 0)]) == TILE_STREAM_CHANNEL):
 			var drop_e := bevel_radius if bevel_e else 0.0
-			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(1, 0), Vector2(hx, -hz), Vector2(hx, hz), Vector2(-hx, -hz), Vector2(-hx, hz), Vector3(1, 0, 0), drop_e, rim_col)
+			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(1, 0), Vector2(hx, -hz), Vector2(hx, hz), Vector2(-hx, -hz), Vector2(-hx, hz), Vector3(1, 0, 0), drop_e, rim_col, taper_e_n, taper_e_s)
 		elif wall_e:
-			var z_start := (origin.z - hz + bevel_radius) if bevel_n else (origin.z - hz)
-			var z_end := (origin.z + hz - bevel_radius) if bevel_s else (origin.z + hz)
-			if z_end > z_start:
-				_add_cliff_wall_quad(st, Vector2(origin.x + hx, z_start), Vector2(origin.x + hx, z_end), n_east, n_east, top_y - bevel_radius, top_y - bevel_radius, Vector3(1.0, 0.0, 0.0), rim_col)
+			_add_beveled_flat_cliff_wall(st, Vector2(origin.x + hx, origin.z - hz), Vector2(origin.x + hx, origin.z + hz), n_east, top_y, bevel_n, bevel_s, taper_e_n, taper_e_s, Vector3(1.0, 0.0, 0.0), rim_col)
 
-		# West edge (-X)
+		# West edge (-X): u runs South (+hz, t=0) -> North (-hz, t=1)
+		var taper_w_s := (not bevel_s) and ((mask_s & 1) == 0)
+		var taper_w_n := (not bevel_n) and ((mask_n & 1) == 0)
 		if has_w and (is_heightfield_slope_or_cliff(get_cell_item(top[xz + Vector2i(-1, 0)])) or get_cell_item(top[xz + Vector2i(-1, 0)]) == TILE_STREAM_CHANNEL):
 			var drop_w := bevel_radius if bevel_w else 0.0
-			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(-1, 0), Vector2(-hx, hz), Vector2(-hx, -hz), Vector2(hx, hz), Vector2(hx, -hz), Vector3(-1, 0, 0), drop_w, rim_col)
+			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(-1, 0), Vector2(-hx, hz), Vector2(-hx, -hz), Vector2(hx, hz), Vector2(hx, -hz), Vector3(-1, 0, 0), drop_w, rim_col, taper_w_s, taper_w_n)
 		elif wall_w:
-			var z_start := (origin.z - hz + bevel_radius) if bevel_n else (origin.z - hz)
-			var z_end := (origin.z + hz - bevel_radius) if bevel_s else (origin.z + hz)
-			if z_end > z_start:
-				_add_cliff_wall_quad(st, Vector2(origin.x - hx, z_end), Vector2(origin.x - hx, z_start), n_west, n_west, top_y - bevel_radius, top_y - bevel_radius, Vector3(-1.0, 0.0, 0.0), rim_col)
+			_add_beveled_flat_cliff_wall(st, Vector2(origin.x - hx, origin.z + hz), Vector2(origin.x - hx, origin.z - hz), n_west, top_y, bevel_s, bevel_n, taper_w_s, taper_w_n, Vector3(-1.0, 0.0, 0.0), rim_col)
 
-		# South edge (+Z)
+		# South edge (+Z): u runs East (+hx, t=0) -> West (-hx, t=1)
+		var taper_s_e := (not bevel_e) and ((mask_e & 8) == 0)
+		var taper_s_w := (not bevel_w) and ((mask_w & 8) == 0)
 		if has_s and (is_heightfield_slope_or_cliff(get_cell_item(top[xz + Vector2i(0, 1)])) or get_cell_item(top[xz + Vector2i(0, 1)]) == TILE_STREAM_CHANNEL):
 			var drop_s := bevel_radius if bevel_s else 0.0
-			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(0, 1), Vector2(hx, hz), Vector2(-hx, hz), Vector2(hx, -hz), Vector2(-hx, -hz), Vector3(0, 0, 1), drop_s, rim_col)
+			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(0, 1), Vector2(hx, hz), Vector2(-hx, hz), Vector2(hx, -hz), Vector2(-hx, -hz), Vector3(0, 0, 1), drop_s, rim_col, taper_s_e, taper_s_w)
 		elif wall_s:
-			var x_start := (origin.x - hx + bevel_radius) if bevel_w else (origin.x - hx)
-			var x_end := (origin.x + hx - bevel_radius) if bevel_e else (origin.x + hx)
-			if x_end > x_start:
-				_add_cliff_wall_quad(st, Vector2(x_end, origin.z + hz), Vector2(x_start, origin.z + hz), n_south, n_south, top_y - bevel_radius, top_y - bevel_radius, Vector3(0.0, 0.0, 1.0), rim_col)
+			_add_beveled_flat_cliff_wall(st, Vector2(origin.x + hx, origin.z + hz), Vector2(origin.x - hx, origin.z + hz), n_south, top_y, bevel_e, bevel_w, taper_s_e, taper_s_w, Vector3(0.0, 0.0, 1.0), rim_col)
 
-		# North edge (-Z)
+		# North edge (-Z): u runs West (-hx, t=0) -> East (+hx, t=1)
+		var taper_n_w := (not bevel_w) and ((mask_w & 4) == 0)
+		var taper_n_e := (not bevel_e) and ((mask_e & 4) == 0)
 		if has_n and (is_heightfield_slope_or_cliff(get_cell_item(top[xz + Vector2i(0, -1)])) or get_cell_item(top[xz + Vector2i(0, -1)]) == TILE_STREAM_CHANNEL):
 			var drop_n := bevel_radius if bevel_n else 0.0
-			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(0, -1), Vector2(-hx, -hz), Vector2(hx, -hz), Vector2(-hx, hz), Vector2(hx, hz), Vector3(0, 0, -1), drop_n, rim_col)
+			_add_segmented_edge_cliff(st, cell, top, xz + Vector2i(0, -1), Vector2(-hx, -hz), Vector2(hx, -hz), Vector2(-hx, hz), Vector2(hx, hz), Vector3(0, 0, -1), drop_n, rim_col, taper_n_w, taper_n_e)
 		elif wall_n:
-			var x_start := (origin.x - hx + bevel_radius) if bevel_w else (origin.x - hx)
-			var x_end := (origin.x + hx - bevel_radius) if bevel_e else (origin.x + hx)
-			if x_end > x_start:
-				_add_cliff_wall_quad(st, Vector2(x_start, origin.z - hz), Vector2(x_end, origin.z - hz), n_north, n_north, top_y - bevel_radius, top_y - bevel_radius, Vector3(0.0, 0.0, -1.0), rim_col)
+			_add_beveled_flat_cliff_wall(st, Vector2(origin.x - hx, origin.z - hz), Vector2(origin.x + hx, origin.z - hz), n_north, top_y, bevel_w, bevel_e, taper_n_w, taper_n_e, Vector3(0.0, 0.0, -1.0), rim_col)
 
 		# Rounded convex corner arcs on beveled plateaus
 		if wall_e and wall_s:
@@ -1995,6 +1996,58 @@ func _rebuild_cliffs(top: Dictionary) -> void:
 	mesh_inst.mesh = st.commit()
 	mesh_inst.material_override = _cliff_mat()
 
+func _bevel_corner_taper(s: float, taper_0: bool, taper_1: bool) -> float:
+	var b := clampf(bevel_radius / maxf(CELL, 0.001), 0.01, 0.45)
+	var span := maxf(b * 1.4, 0.001)
+	var tp := 1.0
+	if taper_0:
+		var k0 := clampf(s / span, 0.0, 1.0)
+		tp *= k0 * k0 * (3.0 - 2.0 * k0)
+	if taper_1:
+		var k1 := clampf((1.0 - s) / span, 0.0, 1.0)
+		tp *= k1 * k1 * (3.0 - 2.0 * k1)
+	return tp
+
+func _add_beveled_flat_cliff_wall(
+	st: SurfaceTool,
+	edge_p0: Vector2,
+	edge_p1: Vector2,
+	y_bot: float,
+	top_y: float,
+	trim_0: bool,
+	trim_1: bool,
+	taper_0: bool,
+	taper_1: bool,
+	normal: Vector3,
+	rim_col: Color
+) -> void:
+	var b := clampf(bevel_radius / maxf(CELL, 0.001), 0.01, 0.45)
+	var s_min := b if trim_0 else 0.0
+	var s_max := (1.0 - b) if trim_1 else 1.0
+	if s_max <= s_min + 0.0001:
+		return
+	var stops: Array[float] = [s_min]
+	for st_val: float in FLAT_STOPS:
+		if st_val > s_min + 0.0005 and st_val < s_max - 0.0005:
+			stops.append(st_val)
+	stops.append(s_max)
+	for i in range(stops.size() - 1):
+		var s0 := stops[i]
+		var s1 := stops[i + 1]
+		var y1_a := top_y - bevel_radius * _bevel_corner_taper(s0, taper_0, taper_1)
+		var y1_b := top_y - bevel_radius * _bevel_corner_taper(s1, taper_0, taper_1)
+		_add_cliff_wall_quad(
+			st,
+			edge_p0.lerp(edge_p1, s0),
+			edge_p0.lerp(edge_p1, s1),
+			y_bot,
+			y_bot,
+			y1_a,
+			y1_b,
+			normal,
+			rim_col
+		)
+
 func _add_segmented_edge_cliff(
 	st: SurfaceTool,
 	cell: Vector3i,
@@ -2006,14 +2059,16 @@ func _add_segmented_edge_cliff(
 	neigh_p1: Vector2,
 	normal: Vector3,
 	top_bevel_drop: float,
-	rim_col: Color
+	rim_col: Color,
+	taper_0: bool = false,
+	taper_1: bool = false
 ) -> void:
 	var origin := map_to_local(cell)
 	var self_id := get_cell_item(cell)
 	var center_xz := Vector2(origin.x, origin.z)
 	var has_n := top.has(neigh_xz)
 	var n_cell: Vector3i = top[neigh_xz] if has_n else Vector3i.ZERO
-	var segs := 8
+	var segs := 10
 	for i in segs:
 		var t0 := float(i) / float(segs)
 		var t1 := float(i + 1) / float(segs)
@@ -2022,8 +2077,10 @@ func _add_segmented_edge_cliff(
 		var np0 := neigh_p0.lerp(neigh_p1, t0)
 		var np1 := neigh_p0.lerp(neigh_p1, t1)
 
-		var y_top0 := _cell_world_height_at(cell, sp0) - top_bevel_drop
-		var y_top1 := _cell_world_height_at(cell, sp1) - top_bevel_drop
+		var drop0 := top_bevel_drop * _bevel_corner_taper(t0, taper_0, taper_1)
+		var drop1 := top_bevel_drop * _bevel_corner_taper(t1, taper_0, taper_1)
+		var y_top0 := _cell_world_height_at(cell, sp0) - drop0
+		var y_top1 := _cell_world_height_at(cell, sp1) - drop1
 		# Stairs already build their own curbs/stringers/back above origin.y — only generate
 		# foundation cliff walls BELOW origin.y so _Cliffs never Z-fights with stair geometry!
 		if self_id == TILE_STONE_STAIRS or self_id == TILE_WOOD_STAIRS:
@@ -2186,8 +2243,8 @@ func _cliff_mat() -> ShaderMaterial:
 		mat.set_shader_parameter("uv_scale", cliff_uv_scale)
 		mat.set_shader_parameter("normal_depth", 1.35)
 		mat.set_shader_parameter("roughness_scale", 1.0)
-		mat.set_shader_parameter("top_blend_height", 0.28)
-		mat.set_shader_parameter("top_blend_strength", 0.55)
+		mat.set_shader_parameter("top_blend_height", 0.26)
+		mat.set_shader_parameter("top_blend_strength", 0.42)
 		_cliff_material = mat
 	return _cliff_material
 

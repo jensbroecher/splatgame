@@ -6,6 +6,6 @@
 [node name="GrassClump" type="Node3D"]
 
 [node name="GaussianSplatNode" type="VisualInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.08, 0)
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, -0.027, 0.112, -0.012)
 script = ExtResource("1_gs")
 gaussian = ExtResource("2_splat")

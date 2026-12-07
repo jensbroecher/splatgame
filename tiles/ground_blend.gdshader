@@ -27,6 +27,9 @@ uniform float cliff_uv_scale = 0.5;
 
 varying vec3 v_world;
 varying vec3 v_world_normal;
+varying vec2 v_tex_wpos;
+varying float v_cliff_bevel;
+varying flat ivec2 v_self_cell;
 varying flat int v_mesh_id;
 varying flat int v_part_id;
 varying flat int v_inst_rot;
@@ -646,6 +649,16 @@ void vertex() {
 
 	vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 world_norm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec2 tex_wpos = world_pos.xz;
+	float cliff_bevel = 0.0;
+
+	vec3 cell_center_world = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	vec2 center_xz = (v_part_id == 6)
+		? (world_pos.xz - (v_mesh_uv - vec2(0.5)) * cell_size)
+		: cell_center_world.xz;
+	vec2 p_center = (center_xz - map_origin) / max(cell_size, 0.001);
+	ivec2 self_c = ivec2(round(p_center - vec2(0.5)));
+	v_self_cell = self_c;
 
 	// Apply rounded cliff-top / shoreline bank bevel on flat ground tiles (0..14, 19..24, 41..43)
 	bool can_bevel = (v_part_id == 0) && (
@@ -654,9 +667,6 @@ void vertex() {
 		|| (v_mesh_id >= 41 && v_mesh_id <= 43)
 	);
 	if (can_bevel) {
-		vec3 cell_center_world = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-		vec2 p_center = (cell_center_world.xz - map_origin) / max(cell_size, 0.001);
-		ivec2 self_c = ivec2(round(p_center - vec2(0.5)));
 		ivec4 self = fetch_cell(self_c);
 
 		if (self.x != 255 && self.w > 0) {
@@ -680,12 +690,72 @@ void vertex() {
 			if (dist > 0.0001) {
 				vec2 dir = delta / dist;
 				float t = clamp(dist / b, 0.0, 1.0);
-				float y_drop = bevel_radius * (1.0 - sqrt(max(0.0, 1.0 - t * t)));
+
+				// Taper bevel drop smoothly to 0 at concave L-corners where a same-height
+				// neighbor does not bevel the shared edge (eliminates 22cm L-corner tears!)
+				ivec4 nb_w = fetch_cell(self_c + ivec2(-1, 0));
+				ivec4 nb_e = fetch_cell(self_c + ivec2(1, 0));
+				ivec4 nb_n = fetch_cell(self_c + ivec2(0, -1));
+				ivec4 nb_s = fetch_cell(self_c + ivec2(0, 1));
+
+				float span = max(b * 1.4, 0.001);
+				float taper = 1.0;
+				if (delta.y < -0.0001) {
+					if (!cliff_w && !(nb_w.x != 255 && nb_w.y == self.y && (nb_w.w & 4) != 0)) {
+						taper *= smoothstep(0.0, span, u.x);
+					}
+					if (!cliff_e && !(nb_e.x != 255 && nb_e.y == self.y && (nb_e.w & 4) != 0)) {
+						taper *= smoothstep(0.0, span, 1.0 - u.x);
+					}
+				}
+				if (delta.y > 0.0001) {
+					if (!cliff_w && !(nb_w.x != 255 && nb_w.y == self.y && (nb_w.w & 8) != 0)) {
+						taper *= smoothstep(0.0, span, u.x);
+					}
+					if (!cliff_e && !(nb_e.x != 255 && nb_e.y == self.y && (nb_e.w & 8) != 0)) {
+						taper *= smoothstep(0.0, span, 1.0 - u.x);
+					}
+				}
+				if (delta.x < -0.0001) {
+					if (!cliff_n && !(nb_n.x != 255 && nb_n.y == self.y && (nb_n.w & 1) != 0)) {
+						taper *= smoothstep(0.0, span, u.y);
+					}
+					if (!cliff_s && !(nb_s.x != 255 && nb_s.y == self.y && (nb_s.w & 1) != 0)) {
+						taper *= smoothstep(0.0, span, 1.0 - u.y);
+					}
+				}
+				if (delta.x > 0.0001) {
+					if (!cliff_n && !(nb_n.x != 255 && nb_n.y == self.y && (nb_n.w & 2) != 0)) {
+						taper *= smoothstep(0.0, span, u.y);
+					}
+					if (!cliff_s && !(nb_s.x != 255 && nb_s.y == self.y && (nb_s.w & 2) != 0)) {
+						taper *= smoothstep(0.0, span, 1.0 - u.y);
+					}
+				}
+
+				float y_drop = bevel_radius * (1.0 - sqrt(max(0.0, 1.0 - t * t))) * taper;
 				world_pos.y -= y_drop;
 				VERTEX = (inverse(MODEL_MATRIX) * vec4(world_pos, 1.0)).xyz;
 
-				float sin_a = t;
-				float cos_a = sqrt(max(0.0, 1.0 - t * t));
+				// Unfold texture coordinates by true circular arc length so top textures
+				// wrap smoothly over curved bevel lips with zero planar UV stretching!
+				vec2 q_world = cell_center_world.xz + (q - vec2(0.5)) * cell_size;
+				float arc_len = mix(dist * cell_size, bevel_radius * asin(clamp(t, 0.0, 1.0)), taper);
+				tex_wpos = q_world + dir * arc_len;
+
+				// Flag cliff-wall bevels (dropping >= 1 floor, not gentle same-floor water banks)
+				bool is_cliff_drop = false;
+				if (delta.x < -0.0001 && (nb_w.x == 255 || nb_w.y < self.y)) is_cliff_drop = true;
+				if (delta.x > 0.0001 && (nb_e.x == 255 || nb_e.y < self.y)) is_cliff_drop = true;
+				if (delta.y < -0.0001 && (nb_n.x == 255 || nb_n.y < self.y)) is_cliff_drop = true;
+				if (delta.y > 0.0001 && (nb_s.x == 255 || nb_s.y < self.y)) is_cliff_drop = true;
+				if (is_cliff_drop) {
+					cliff_bevel = t * taper;
+				}
+
+				float eff_t = t * taper;
+				float sin_a = eff_t;
+				float cos_a = sqrt(max(0.0, 1.0 - eff_t * eff_t));
 				world_norm = normalize(vec3(dir.x * sin_a, cos_a, dir.y * sin_a));
 				NORMAL = normalize((inverse(MODEL_MATRIX) * vec4(world_norm, 0.0)).xyz);
 			}
@@ -694,6 +764,8 @@ void vertex() {
 
 	v_world = world_pos;
 	v_world_normal = world_norm;
+	v_tex_wpos = tex_wpos;
+	v_cliff_bevel = cliff_bevel;
 }
 
 // Helper for Triplanar Cliff Rock (shared by Part 1 and Part 4 Waterfall sides)
@@ -734,7 +806,8 @@ void eval_cliff_rock(vec3 wpos3, vec3 wn, vec2 ground_uv, float local_h, out vec
 
 void fragment() {
 	vec2 wpos = v_world.xz;
-	vec2 uv = wpos * uv_scale;
+	vec2 mat_wpos = v_tex_wpos;
+	vec2 uv = mat_wpos * uv_scale;
 
 	// Part 1: Triplanar Sculpted Cliff Rock
 	if (v_part_id == 1) {
@@ -848,34 +921,32 @@ void fragment() {
 		SPECULAR = 0.35;
 		METALLIC = 0.0;
 	}
-	// Part 0: Ground Biomes, Water, Path Accents, Slopes, Half-Terraces & Cliff Tops
+	// Part 0 & 6: Ground Biomes, Water, Path Accents, Slopes, Half-Terraces & Cliff Tops
 	else {
 		vec2 p = (wpos - map_origin) / max(cell_size, 0.001);
 		vec2 grid = p - vec2(0.5);
 		vec2 c0 = floor(grid);
 		vec2 f = fract(grid);
-		float border_noise = (vnoise(wpos * 2.4) - 0.5) * 0.08;
+		float border_noise = (vnoise(mat_wpos * 2.4) - 0.5) * 0.08;
 		float w = clamp(blend_width, 0.02, 0.48);
 		vec2 b = smoothstep(vec2(0.5 - w), vec2(0.5 + w), clamp(f + border_noise, vec2(0.0), vec2(1.0)));
 
-		ivec2 self_c = ivec2(floor(p));
+		ivec2 self_c = v_self_cell;
 		ivec4 self = fetch_cell(self_c);
-		if (self.x == 255) {
-			self_c = ivec2(floor(max(p - vec2(0.001), vec2(0.0))));
-			self = fetch_cell(self_c);
-		}
 
 		// Detect editor hover preview (empty cell, different tile ID, OR different preview rotation!)
-		bool is_bridge_water = (v_mesh_id == ID_SHALLOW_WATER) && (self.x == ID_WOOD_BRIDGE || self.x == ID_STONE_BRIDGE || self.x == ID_WOOD_DOCK);
+		bool is_bridge_water = (v_part_id == 6) || ((v_mesh_id == ID_SHALLOW_WATER) && (self.x == ID_WOOD_BRIDGE || self.x == ID_STONE_BRIDGE || self.x == ID_WOOD_DOCK));
 		bool is_preview = !is_bridge_water && (self.x == 255 || self.x != v_mesh_id || self.z != v_inst_rot);
 		int self_y = (self.x != 255) ? self.y : int(round(v_world.y / max(elevation_step, 0.001)));
+		bool self_is_water = is_bridge_water || (v_mesh_id >= ID_SHALLOW_WATER && v_mesh_id <= ID_LILY_POND);
 
 		SurfSample t_self;
 		if (is_preview) {
-			t_self = cell_sample(self_c, self_y, v_mesh_id, 0, uv, v_mesh_uv, wpos, v_world_normal);
+			t_self = cell_sample(self_c, self_y, v_mesh_id, 0, uv, v_mesh_uv, mat_wpos, v_world_normal);
 		} else {
 			vec2 local_self = clamp(p - vec2(self_c), vec2(0.0), vec2(1.0));
-			t_self = cell_sample(self_c, self.y, self.x, self.z, uv, local_self, wpos, v_world_normal);
+			int sample_id = is_bridge_water ? ID_SHALLOW_WATER : self.x;
+			t_self = cell_sample(self_c, self.y, sample_id, self.z, uv, local_self, mat_wpos, v_world_normal);
 		}
 
 		ivec2 i00 = ivec2(c0);
@@ -894,17 +965,23 @@ void fragment() {
 		SurfSample t11 = t_self;
 
 		if (!is_preview) {
-			if (c00.x != 255 && (c00.y == self.y || abs(v_world.y - float(c00.y) * elevation_step) < 0.35)) {
-				t00 = cell_sample(i00, c00.y, c00.x, c00.z, uv, clamp(p - vec2(i00), vec2(0.0), vec2(1.0)), wpos, v_world_normal);
+			bool w00 = (c00.x >= ID_SHALLOW_WATER && c00.x <= ID_LILY_POND) || (c00.x >= ID_WOOD_BRIDGE && c00.x <= ID_WOOD_DOCK);
+			bool w10 = (c10.x >= ID_SHALLOW_WATER && c10.x <= ID_LILY_POND) || (c10.x >= ID_WOOD_BRIDGE && c10.x <= ID_WOOD_DOCK);
+			bool w01 = (c01.x >= ID_SHALLOW_WATER && c01.x <= ID_LILY_POND) || (c01.x >= ID_WOOD_BRIDGE && c01.x <= ID_WOOD_DOCK);
+			bool w11 = (c11.x >= ID_SHALLOW_WATER && c11.x <= ID_LILY_POND) || (c11.x >= ID_WOOD_BRIDGE && c11.x <= ID_WOOD_DOCK);
+
+			// Do not smear flat animated water/foam up onto dry-land shoreline bevels!
+			if (c00.x != 255 && (self_is_water || !w00) && (c00.y == self.y || abs(v_world.y - float(c00.y) * elevation_step) < 0.35)) {
+				t00 = cell_sample(i00, c00.y, c00.x, c00.z, uv, clamp(p - vec2(i00), vec2(0.0), vec2(1.0)), mat_wpos, v_world_normal);
 			}
-			if (c10.x != 255 && (c10.y == self.y || abs(v_world.y - float(c10.y) * elevation_step) < 0.35)) {
-				t10 = cell_sample(i10, c10.y, c10.x, c10.z, uv, clamp(p - vec2(i10), vec2(0.0), vec2(1.0)), wpos, v_world_normal);
+			if (c10.x != 255 && (self_is_water || !w10) && (c10.y == self.y || abs(v_world.y - float(c10.y) * elevation_step) < 0.35)) {
+				t10 = cell_sample(i10, c10.y, c10.x, c10.z, uv, clamp(p - vec2(i10), vec2(0.0), vec2(1.0)), mat_wpos, v_world_normal);
 			}
-			if (c01.x != 255 && (c01.y == self.y || abs(v_world.y - float(c01.y) * elevation_step) < 0.35)) {
-				t01 = cell_sample(i01, c01.y, c01.x, c01.z, uv, clamp(p - vec2(i01), vec2(0.0), vec2(1.0)), wpos, v_world_normal);
+			if (c01.x != 255 && (self_is_water || !w01) && (c01.y == self.y || abs(v_world.y - float(c01.y) * elevation_step) < 0.35)) {
+				t01 = cell_sample(i01, c01.y, c01.x, c01.z, uv, clamp(p - vec2(i01), vec2(0.0), vec2(1.0)), mat_wpos, v_world_normal);
 			}
-			if (c11.x != 255 && (c11.y == self.y || abs(v_world.y - float(c11.y) * elevation_step) < 0.35)) {
-				t11 = cell_sample(i11, c11.y, c11.x, c11.z, uv, clamp(p - vec2(i11), vec2(0.0), vec2(1.0)), wpos, v_world_normal);
+			if (c11.x != 255 && (self_is_water || !w11) && (c11.y == self.y || abs(v_world.y - float(c11.y) * elevation_step) < 0.35)) {
+				t11 = cell_sample(i11, c11.y, c11.x, c11.z, uv, clamp(p - vec2(i11), vec2(0.0), vec2(1.0)), mat_wpos, v_world_normal);
 			}
 		}
 
@@ -912,7 +989,30 @@ void fragment() {
 		SurfSample s1 = mix_surf(t01, t11, b.x);
 		SurfSample s = mix_surf(s0, s1, b.y);
 
-		// Automatic wet shore band + lapping surf foam where water meets dry land
+		// Subtle damp shoreline darkening right where a dry-land bank dips down to meet water (-0.18m)
+		if (!self_is_water) {
+			float top_h = float(self_y) * elevation_step;
+			float bank_submerge = smoothstep(top_h - 0.11, top_h - 0.20, v_world.y) * (1.0 - step(0.05, v_cliff_bevel));
+			if (bank_submerge > 0.001) {
+				s.albedo *= mix(1.0, 0.74, bank_submerge);
+				s.roughness = mix(s.roughness, 0.28, bank_submerge * 0.65);
+			}
+		}
+
+		// Smoothly transition steep cliff-wall bevel lips into triplanar cliff rock so plateau
+		// bevels flow seamlessly into _Cliffs (cliff_rock.gdshader) with zero hard material line!
+		if (v_cliff_bevel > 0.35) {
+			float rock_blend = smoothstep(0.38, 1.0, v_cliff_bevel) * 0.66;
+			vec3 rock_alb;
+			vec3 rock_n;
+			float rock_rough;
+			eval_cliff_rock(v_world, v_world_normal, uv, 1.0 - v_cliff_bevel * 0.28, rock_alb, rock_n, rock_rough);
+			s.albedo = mix(s.albedo, rock_alb, rock_blend);
+			s.world_norm = normalize(mix(s.world_norm, rock_n, rock_blend));
+			s.roughness = mix(s.roughness, rock_rough, rock_blend);
+		}
+
+		// Automatic wet shore band + lapping surf foam on water surfaces meeting dry land
 		if (s.water > 0.08 && s.water < 0.78) {
 			float wet = smoothstep(0.05, 0.32, s.water) * (1.0 - smoothstep(0.32, 0.65, s.water));
 			s.albedo *= mix(1.0, 0.80, wet);

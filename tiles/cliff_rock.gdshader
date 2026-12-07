@@ -10,8 +10,8 @@ uniform float uv_scale = 0.5;
 uniform float normal_depth = 1.35;
 uniform float roughness_scale = 1.0;
 uniform vec4 rock_tint : source_color = vec4(0.95, 0.93, 0.90, 1.0);
-uniform float top_blend_height = 0.28;
-uniform float top_blend_strength = 0.55;
+uniform float top_blend_height = 0.26;
+uniform float top_blend_strength = 0.42;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
