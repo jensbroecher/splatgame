@@ -2,7 +2,8 @@
 class_name AnimeAnimationBuilder
 extends RefCounted
 
-## Builds procedural anime locomotion & emote animations (idle, walk, run, jump, fall, wave)
+## Builds procedural anime locomotion, emote, evasion & sword-combat animations
+## (idle, walk, run, jump, fall, wave, roll, slide, backflip, draw, attack1-3)
 ## for the AnimeMeshBuilder skeleton. All bones use Basis.IDENTITY rest poses:
 ##   +X = Character Left, +Y = Up, +Z = Forward (face direction).
 ##   Leg rotation around -X swings leg forward; +X swings leg backward / bends knee.
@@ -21,6 +22,13 @@ static func build_library(skel_path: String = SKEL_PATH) -> AnimationLibrary:
 	lib.add_animation("jump", _build_jump(skel_path))
 	lib.add_animation("fall", _build_fall(skel_path))
 	lib.add_animation("wave", _build_wave(skel_path))
+	lib.add_animation("roll", _build_roll(skel_path))
+	lib.add_animation("slide", _build_slide(skel_path))
+	lib.add_animation("backflip", _build_backflip(skel_path))
+	lib.add_animation("draw", _build_draw(skel_path))
+	lib.add_animation("attack1", _build_attack1(skel_path))
+	lib.add_animation("attack2", _build_attack2(skel_path))
+	lib.add_animation("attack3", _build_attack3(skel_path))
 	return lib
 
 
@@ -329,6 +337,398 @@ static func _build_wave(sp: String) -> Animation:
 		anim.rotation_track_insert_key(tr["r_ft"], time, _quat_yxz(0.0, -0.03, 0.02))
 
 	return anim
+
+
+
+# ─── Pose helpers (used by the action / combat animations below) ─────────────
+# A pose is a Dictionary keyed like the standard tracks ("spine", "r_ua", ...) holding
+# Quaternions, plus "hips_off" (Vector3 offset from HIPS_REST_POS). Missing keys fall
+# back to the relaxed idle stance so key poses only need to list what they change.
+
+static func _q(pitch: float, yaw: float = 0.0, roll: float = 0.0) -> Quaternion:
+	return _quat_yxz(yaw, pitch, roll)
+
+
+static func _rest_pose() -> Dictionary:
+	return {
+		"hips_off": Vector3.ZERO,
+		"hips_r": Quaternion.IDENTITY, "spine": Quaternion.IDENTITY, "chest": Quaternion.IDENTITY,
+		"neck": Quaternion.IDENTITY, "head": Quaternion.IDENTITY, "hair": _q(0.0, 0.05),
+		"l_sh": _q(0.0, 0.0, -0.04), "r_sh": _q(0.0, 0.0, 0.04),
+		"l_ua": _q(-0.04, 0.0, -0.24), "r_ua": _q(-0.04, 0.0, 0.24),
+		"l_la": _q(-0.18, 0.0, -0.05), "r_la": _q(-0.18, 0.0, 0.05),
+		"l_ha": Quaternion.IDENTITY, "r_ha": Quaternion.IDENTITY,
+		"l_ul": _q(-0.03), "l_ll": _q(0.06), "l_ft": _q(-0.03),
+		"r_ul": _q(-0.03), "r_ll": _q(0.06), "r_ft": _q(-0.03),
+	}
+
+
+static func _full(p: Dictionary) -> Dictionary:
+	var out := _rest_pose()
+	for k in p:
+		out[k] = p[k]
+	return out
+
+
+static func _mix(a: Dictionary, b: Dictionary, w: float) -> Dictionary:
+	var out := {}
+	for k in a:
+		if a[k] is Quaternion:
+			out[k] = (a[k] as Quaternion).slerp(b[k], w)
+		else:
+			out[k] = (a[k] as Vector3).lerp(b[k], w)
+	return out
+
+
+## keys: Array of [u, partial_pose, ease]. ease 1 = smooth, >1 = slow start / fast finish
+## (snappy strikes), <1 = fast start / soft finish.
+static func _sample(keys: Array, u: float) -> Dictionary:
+	if u <= keys[0][0]:
+		return keys[0][1]
+	for i in range(1, keys.size()):
+		if u <= keys[i][0]:
+			var a: Array = keys[i - 1]
+			var b: Array = keys[i]
+			var w := inverse_lerp(a[0], b[0], u)
+			var e: float = b[2]
+			w = smoothstep(0.0, 1.0, w) if is_equal_approx(e, 1.0) else pow(w, e)
+			return _mix(a[1], b[1], w)
+	return keys[keys.size() - 1][1]
+
+
+static func _key(anim: Animation, tr: Dictionary, time: float, pose: Dictionary) -> void:
+	anim.position_track_insert_key(tr["hips_p"], time, HIPS_REST_POS + (pose["hips_off"] as Vector3))
+	for k in pose:
+		if k != "hips_off":
+			anim.rotation_track_insert_key(tr[k], time, pose[k])
+
+
+static func _bake_keys(sp: String, dur: float, frames: int, keys: Array) -> Animation:
+	var full_keys: Array = []
+	for k in keys:
+		full_keys.append([k[0], _full(k[1]), k[2] if k.size() > 2 else 1.0])
+	var anim := Animation.new()
+	anim.length = dur
+	anim.loop_mode = Animation.LOOP_NONE
+	var tr := _create_standard_tracks(anim, sp)
+	for i in range(frames + 1):
+		var u := float(i) / float(frames)
+		_key(anim, tr, u * dur, _sample(full_keys, u))
+	return anim
+
+
+# ─── 7. ROLL (forward tumble: tuck, full somersault, pop back up) ────────────
+
+static func _build_roll(sp: String) -> Animation:
+	var anim := Animation.new()
+	var dur := 0.62
+	var frames := 40
+	anim.length = dur
+	anim.loop_mode = Animation.LOOP_NONE
+	var tr := _create_standard_tracks(anim, sp)
+
+	for i in range(frames + 1):
+		var u := float(i) / float(frames)
+		var c := smoothstep(0.0, 0.16, u) * (1.0 - smoothstep(0.84, 1.0, u))  # tuck amount
+		var spin := smoothstep(0.10, 0.88, u) * TAU
+		var p := {
+			"hips_off": Vector3(0.0, -0.27 * c, 0.0),
+			"hips_r": _q(spin),
+			"spine": _q(0.85 * c),
+			"chest": _q(0.55 * c),
+			"neck": _q(0.35 * c),
+			"head": _q(0.45 * c),
+			"l_sh": _q(0.0, 0.0, 0.10 * c - 0.04),
+			"r_sh": _q(0.0, 0.0, 0.04 - 0.10 * c),
+			"l_ua": _q(-1.15 * c - 0.04, 0.35 * c, -0.24 - 0.2 * c),
+			"r_ua": _q(-1.15 * c - 0.04, -0.35 * c, 0.24 + 0.2 * c),
+			"l_la": _q(-1.7 * c - 0.18),
+			"r_la": _q(-1.7 * c - 0.18),
+			"l_ul": _q(-1.65 * c - 0.03),
+			"r_ul": _q(-1.65 * c - 0.03),
+			"l_ll": _q(2.2 * c + 0.06),
+			"r_ll": _q(2.2 * c + 0.06),
+			"l_ft": _q(0.5 * c - 0.03),
+			"r_ft": _q(0.5 * c - 0.03),
+		}
+		_key(anim, tr, u * dur, _full(p))
+	return anim
+
+
+# ─── 8. SLIDE (low sliding skid: lean back, lead leg out, arms balancing) ────
+
+static func _build_slide(sp: String) -> Animation:
+	var anim := Animation.new()
+	var dur := 0.8
+	var frames := 32
+	anim.length = dur
+	anim.loop_mode = Animation.LOOP_NONE
+	var tr := _create_standard_tracks(anim, sp)
+
+	for i in range(frames + 1):
+		var u := float(i) / float(frames)
+		var c := smoothstep(0.0, 0.16, u) * (1.0 - smoothstep(0.76, 1.0, u))
+		var wob := sin(u * TAU * 2.0) * c
+		var p := {
+			"hips_off": Vector3(0.0, -0.36 * c, -0.05 * c),
+			"hips_r": _q(-0.95 * c, 0.0, wob * 0.03),
+			"spine": _q(0.30 * c),
+			"chest": _q(0.22 * c, 0.15 * c),
+			"neck": _q(0.30 * c),
+			"head": _q(0.35 * c, -0.10 * c),
+			"hair": _q(0.2 * c, 0.05 + 0.35 * c),
+			"l_sh": _q(0.0, 0.0, 0.25 * c - 0.04),
+			"r_sh": _q(0.0, 0.0, 0.04 - 0.25 * c),
+			"l_ua": _q(0.55 * c - 0.04, 0.0, -0.24 + 0.85 * c),
+			"r_ua": _q(-0.30 * c - 0.04, 0.0, 0.24 - 1.05 * c),
+			"l_la": _q(-0.35 * c - 0.18),
+			"r_la": _q(-0.5 * c - 0.18),
+			# lead (left) leg straight out, trailing (right) leg bent underneath
+			"l_ul": _q(-0.50 * c - 0.03, 0.0, 0.05 * c),
+			"l_ll": _q(0.12 * c + 0.06),
+			"l_ft": _q(-0.35 * c - 0.03),
+			"r_ul": _q(-0.80 * c - 0.03, 0.0, -0.10 * c),
+			"r_ll": _q(1.55 * c + 0.06),
+			"r_ft": _q(0.30 * c - 0.03),
+		}
+		_key(anim, tr, u * dur, _full(p))
+	return anim
+
+
+# ─── 9. BACKFLIP (crouch, spring backwards, tuck, full back-somersault) ──────
+
+static func _build_backflip(sp: String) -> Animation:
+	var anim := Animation.new()
+	var dur := 1.0
+	var frames := 50
+	anim.length = dur
+	anim.loop_mode = Animation.LOOP_NONE
+	var tr := _create_standard_tracks(anim, sp)
+
+	for i in range(frames + 1):
+		var u := float(i) / float(frames)
+		var crouch := smoothstep(0.0, 0.09, u) * (1.0 - smoothstep(0.09, 0.2, u))
+		var spin := -smoothstep(0.13, 0.80, u) * TAU
+		var tuck := sin(PI * smoothstep(0.22, 0.80, u))
+		var land := smoothstep(0.84, 0.93, u) * (1.0 - smoothstep(0.93, 1.0, u))
+		var cl := crouch + land * 0.8
+		var p := {
+			"hips_off": Vector3(0.0, -0.17 * cl, 0.0),
+			"hips_r": _q(spin),
+			"spine": _q(0.35 * cl - 0.25 * tuck),
+			"chest": _q(0.25 * cl),
+			"head": _q(0.25 * cl - 0.2 * tuck),
+			"hair": _q(0.0, 0.05, 0.0),
+			"l_sh": _q(0.0, 0.0, -0.04 + 0.1 * tuck),
+			"r_sh": _q(0.0, 0.0, 0.04 - 0.1 * tuck),
+			"l_ua": _q(-0.04 + 0.9 * crouch - 1.5 * tuck, 0.0, -0.24 + 0.9 * tuck + 0.5 * land),
+			"r_ua": _q(-0.04 + 0.9 * crouch - 1.5 * tuck, 0.0, 0.24 - 0.9 * tuck - 0.5 * land),
+			"l_la": _q(-0.18 - 0.9 * tuck),
+			"r_la": _q(-0.18 - 0.9 * tuck),
+			"l_ul": _q(-0.03 - 0.75 * cl - 1.25 * tuck),
+			"r_ul": _q(-0.03 - 0.75 * cl - 1.25 * tuck),
+			"l_ll": _q(0.06 + 1.5 * cl + 1.9 * tuck),
+			"r_ll": _q(0.06 + 1.5 * cl + 1.9 * tuck),
+			"l_ft": _q(-0.03 + 0.4 * tuck),
+			"r_ft": _q(-0.03 + 0.4 * tuck),
+		}
+		_key(anim, tr, u * dur, _full(p))
+	return anim
+
+
+# ─── 10. DRAW (reach over the shoulder, pull the sword free, ready stance) ───
+# The sword is swapped from the back slot to the hand at ~45% (see anime_character.gd).
+
+static func _build_draw(sp: String) -> Animation:
+	return _bake_keys(sp, 0.6, 30, [
+		[0.0, {}, 1.0],
+		[0.35, {
+			"hips_off": Vector3(0.0, -0.02, 0.0),
+			"chest": _q(-0.12, 0.0, 0.0),
+			"r_sh": _q(0.0, 0.0, -0.25),
+			"r_ua": _q(0.35, 0.3, -2.0),
+			"r_la": _q(-1.25, 0.0, 0.0),
+			"head": _q(-0.08, 0.15),
+		}, 1.0],
+		[0.62, {
+			"hips_off": Vector3(0.0, -0.05, 0.0),
+			"spine": _q(0.1, 0.1),
+			"chest": _q(0.05, 0.25),
+			"r_sh": _q(0.0, 0.0, -0.1),
+			"r_ua": _q(-1.0, 0.6, 0.0),
+			"r_la": _q(-0.9),
+			"l_ua": _q(-0.3, 0.0, -0.1),
+			"l_la": _q(-0.9),
+			"l_ul": _q(-0.35),
+			"l_ll": _q(0.45),
+			"r_ul": _q(0.2),
+			"r_ll": _q(0.25),
+		}, 0.8],
+		[1.0, {
+			"hips_off": Vector3(0.0, -0.04, 0.0),
+			"spine": _q(0.06, 0.05),
+			"chest": _q(0.04, 0.12),
+			"r_ua": _q(-0.9, 0.55, 0.05),
+			"r_la": _q(-0.8),
+			"l_ua": _q(-0.25, 0.0, -0.1),
+			"l_la": _q(-0.8),
+			"l_ul": _q(-0.3),
+			"l_ll": _q(0.4),
+			"r_ul": _q(0.18),
+			"r_ll": _q(0.22),
+		}, 1.0],
+	])
+
+
+# ─── 11–13. SWORD ATTACKS (3-hit combo; hit windows are set in player.gd) ────
+
+static func _attack1_end() -> Dictionary:
+	# Pose at the end of the right-to-left horizontal slash (attack2 starts from here).
+	return {
+		"hips_off": Vector3(0.0, -0.07, 0.04),
+		"hips_r": _q(0.0, 0.40),
+		"spine": _q(0.08, 0.30),
+		"chest": _q(0.06, 0.55),
+		"head": _q(0.0, -0.45),
+		"r_sh": _q(0.0, 0.0, -0.20),
+		"r_ua": _q(-0.35, 2.05, -0.95),
+		"r_la": _q(-0.30),
+		"l_sh": _q(0.0, 0.0, 0.2),
+		"l_ua": _q(0.3, 0.0, -0.9),
+		"l_la": _q(-0.5),
+		"l_ul": _q(-0.55, 0.15),
+		"l_ll": _q(0.75),
+		"r_ul": _q(0.35),
+		"r_ll": _q(0.3),
+	}
+
+
+static func _build_attack1(sp: String) -> Animation:
+	# Horizontal slash, right to left.
+	return _bake_keys(sp, 0.55, 33, [
+		[0.0, {}, 1.0],
+		[0.28, {
+			"hips_off": Vector3(0.0, -0.06, -0.02),
+			"hips_r": _q(0.0, -0.35),
+			"spine": _q(0.05, -0.25),
+			"chest": _q(0.0, -0.55),
+			"head": _q(0.0, 0.45),
+			"r_sh": _q(0.0, 0.0, -0.2),
+			"r_ua": _q(0.3, -0.85, -0.95),
+			"r_la": _q(-0.7),
+			"l_ua": _q(-0.5, 0.0, -0.2),
+			"l_la": _q(-0.9),
+			"l_ul": _q(-0.45, -0.1),
+			"l_ll": _q(0.6),
+			"r_ul": _q(0.35),
+			"r_ll": _q(0.35),
+		}, 1.0],
+		[0.52, _attack1_end(), 1.7],
+		[0.72, _attack1_end(), 1.0],
+		[1.0, {}, 1.0],
+	])
+
+
+static func _build_attack2(sp: String) -> Animation:
+	# Backhand slash, left to right (starts where attack1 finished).
+	return _bake_keys(sp, 0.55, 33, [
+		[0.0, _attack1_end(), 1.0],
+		[0.26, {
+			"hips_off": Vector3(0.0, -0.06, 0.03),
+			"hips_r": _q(0.0, 0.45),
+			"spine": _q(0.0, 0.35),
+			"chest": _q(0.0, 0.7),
+			"head": _q(0.0, -0.55),
+			"r_sh": _q(0.0, 0.0, -0.2),
+			"r_ua": _q(-0.3, 2.35, -1.0),
+			"r_la": _q(-0.5),
+			"l_ua": _q(0.2, 0.0, -0.4),
+			"l_ul": _q(-0.5),
+			"l_ll": _q(0.7),
+			"r_ul": _q(0.35),
+			"r_ll": _q(0.3),
+		}, 1.0],
+		[0.50, {
+			"hips_off": Vector3(0.0, -0.07, 0.05),
+			"hips_r": _q(0.0, -0.40),
+			"spine": _q(0.06, -0.30),
+			"chest": _q(0.04, -0.65),
+			"head": _q(0.0, 0.55),
+			"r_sh": _q(0.0, 0.0, -0.1),
+			"r_ua": _q(-0.25, -0.55, -0.85),
+			"r_la": _q(-0.25),
+			"l_ua": _q(-0.3, 0.0, -0.8),
+			"l_la": _q(-0.4),
+			"l_ul": _q(0.3),
+			"l_ll": _q(0.35),
+			"r_ul": _q(-0.55),
+			"r_ll": _q(0.7),
+		}, 1.7],
+		[0.72, {
+			"hips_off": Vector3(0.0, -0.07, 0.05),
+			"hips_r": _q(0.0, -0.40),
+			"chest": _q(0.04, -0.65),
+			"r_ua": _q(-0.25, -0.55, -0.85),
+			"r_ul": _q(-0.55),
+			"r_ll": _q(0.7),
+			"l_ul": _q(0.3),
+			"l_ll": _q(0.35),
+		}, 1.0],
+		[1.0, {}, 1.0],
+	])
+
+
+static func _build_attack3(sp: String) -> Animation:
+	# Heavy overhead chop with a lunge.
+	return _bake_keys(sp, 0.8, 48, [
+		[0.0, {}, 1.0],
+		[0.38, {
+			"hips_off": Vector3(0.0, 0.02, -0.04),
+			"hips_r": _q(-0.12),
+			"spine": _q(-0.28),
+			"chest": _q(-0.25, -0.10),
+			"head": _q(-0.15),
+			"r_sh": _q(0.0, 0.0, -0.3),
+			"r_ua": _q(0.2, 0.0, -2.35),
+			"r_la": _q(-1.2),
+			"l_sh": _q(0.0, 0.0, 0.2),
+			"l_ua": _q(-0.2, 0.0, -2.0),
+			"l_la": _q(-1.0),
+			"l_ul": _q(-0.15),
+			"r_ul": _q(0.30),
+			"r_ll": _q(0.45),
+		}, 1.0],
+		[0.56, {
+			"hips_off": Vector3(0.0, -0.17, 0.12),
+			"hips_r": _q(0.22),
+			"spine": _q(0.5),
+			"chest": _q(0.35),
+			"head": _q(0.15),
+			"r_sh": _q(0.0, 0.0, -0.1),
+			"r_ua": _q(-1.85, 0.2, 0.05),
+			"r_la": _q(-0.25),
+			"l_ua": _q(-1.6, 0.0, -0.3),
+			"l_la": _q(-0.35),
+			"l_ul": _q(-0.95),
+			"l_ll": _q(1.1),
+			"l_ft": _q(0.0),
+			"r_ul": _q(0.65),
+			"r_ll": _q(0.55),
+		}, 2.0],
+		[0.80, {
+			"hips_off": Vector3(0.0, -0.17, 0.12),
+			"hips_r": _q(0.22),
+			"spine": _q(0.5),
+			"chest": _q(0.35),
+			"r_ua": _q(-1.85, 0.2, 0.05),
+			"r_la": _q(-0.25),
+			"l_ul": _q(-0.95),
+			"l_ll": _q(1.1),
+			"r_ul": _q(0.65),
+			"r_ll": _q(0.55),
+		}, 1.0],
+		[1.0, {}, 1.0],
+	])
 
 
 # ─── Track & Quaternion Helpers ──────────────────────────────────────────────

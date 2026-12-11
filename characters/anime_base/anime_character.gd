@@ -9,6 +9,15 @@ const CEL_SHADER := preload("res://characters/anime_base/anime_cel.gdshader")
 const FACE_SHADER := preload("res://characters/anime_base/anime_face.gdshader")
 const MeshBuilder := preload("res://characters/anime_base/anime_mesh_builder.gd")
 const AnimBuilder := preload("res://characters/anime_base/anime_animation_builder.gd")
+const SwordBuilder := preload("res://characters/anime_base/sword_builder.gd")
+
+## Where the sword sits when held (RightHand bone space) and when sheathed on the back (Chest).
+const SWORD_HAND_POS := Vector3(0.0, 0.0, 0.0)
+const SWORD_HAND_ROT_DEG := Vector3(100.0, 0.0, 0.0)
+const SWORD_BACK_POS := Vector3(0.03, 0.02, -0.12)
+const SWORD_BACK_ROT_DEG := Vector3(0.0, 0.0, -35.0)
+## Fraction of the "draw" animation at which the sword jumps between back and hand.
+const DRAW_SWAP_FRACTION := 0.45
 
 enum CharacterPreset {
 	CUSTOM = 0,
@@ -157,7 +166,7 @@ enum CharacterPreset {
 
 @export_group("Animation & Expression")
 @export var auto_blink: bool = true
-@export_enum("idle", "walk", "run", "jump", "fall", "wave") var editor_preview_anim: String = "idle":
+@export_enum("idle", "walk", "run", "jump", "fall", "wave", "roll", "slide", "backflip", "draw", "attack1", "attack2", "attack3") var editor_preview_anim: String = "idle":
 	set(v):
 		editor_preview_anim = v
 		if Engine.is_editor_hint() and _anim_player and _anim_player.has_animation(v):
@@ -188,6 +197,14 @@ var _blink_phase: float = -1.0
 var _blink_duration: float = 0.14
 var _happy_timer: float = 0.0
 var _is_waving: bool = false
+var _action: String = ""
+var _action_left: float = 0.0
+var _sword: Node3D
+var _sword_hand: BoneAttachment3D
+var _sword_back: BoneAttachment3D
+var _sword_equipped: bool = false
+var _sword_swap_left: float = -1.0
+var _sword_swap_to_hand: bool = false
 
 
 func _ready() -> void:
@@ -210,6 +227,15 @@ func _process(delta: float) -> void:
 		if not _anim_player.is_playing() or _anim_player.current_animation != "wave":
 			_is_waving = false
 
+	if _action != "":
+		_action_left -= delta
+		if _action_left <= 0.0:
+			_action = ""
+	if _sword_swap_left >= 0.0:
+		_sword_swap_left -= delta
+		if _sword_swap_left < 0.0:
+			_attach_sword(_sword_swap_to_hand)
+
 
 # ─── Public Animation & Emote API ────────────────────────────────────────────
 
@@ -218,7 +244,90 @@ func get_animation_player() -> AnimationPlayer:
 
 
 func is_playing_action() -> bool:
-	return _is_waving
+	return _is_waving or _action != ""
+
+
+## Plays a one-shot action animation ("roll", "slide", "backflip", "attack1"...). Locomotion
+## animations stay suppressed until it finishes or end_action() is called.
+func play_action(anim_name: String, speed: float = 1.0, backwards: bool = false, blend: float = 0.08) -> void:
+	if _anim_player == null or not _anim_player.has_animation(anim_name):
+		return
+	_is_waving = false
+	_action = anim_name
+	_action_left = _anim_player.get_animation(anim_name).length / maxf(speed, 0.01)
+	_anim_player.speed_scale = speed
+	if backwards:
+		_anim_player.play_backwards(anim_name, blend)
+	else:
+		_anim_player.play(anim_name, blend)
+
+
+func end_action() -> void:
+	_action = ""
+	_action_left = 0.0
+
+
+func get_action_length(anim_name: String) -> float:
+	if _anim_player == null or not _anim_player.has_animation(anim_name):
+		return 0.0
+	return _anim_player.get_animation(anim_name).length
+
+
+# ─── Sword ───────────────────────────────────────────────────────────────────
+
+func is_sword_equipped() -> bool:
+	return _sword_equipped
+
+
+## Draws (on=true) or sheathes the sword, with the draw animation when animate is set.
+## Returns the time the action takes.
+func set_sword_equipped(on: bool, animate: bool = true) -> float:
+	if _sword == null or on == _sword_equipped:
+		return 0.0
+	_sword_equipped = on
+	if animate and _anim_player and _anim_player.has_animation("draw"):
+		var len := get_action_length("draw")
+		play_action("draw", 1.0, not on, 0.1)
+		_sword_swap_to_hand = on
+		_sword_swap_left = len * (DRAW_SWAP_FRACTION if on else 1.0 - DRAW_SWAP_FRACTION)
+		return len
+	_attach_sword(on)
+	return 0.0
+
+
+func _attach_sword(to_hand: bool) -> void:
+	_sword_swap_left = -1.0
+	var slot: BoneAttachment3D = _sword_hand if to_hand else _sword_back
+	if _sword == null or slot == null:
+		return
+	if _sword.get_parent() != slot:
+		if _sword.get_parent():
+			_sword.get_parent().remove_child(_sword)
+		slot.add_child(_sword)
+	if to_hand:
+		_sword.position = SWORD_HAND_POS
+		_sword.rotation_degrees = SWORD_HAND_ROT_DEG
+	else:
+		_sword.position = SWORD_BACK_POS
+		_sword.rotation_degrees = SWORD_BACK_ROT_DEG
+
+
+func _setup_sword() -> void:
+	for n in [_sword_hand, _sword_back]:
+		if is_instance_valid(n):
+			n.free()
+	if is_instance_valid(_sword) and _sword.get_parent() == null:
+		_sword.free()
+	_sword_hand = BoneAttachment3D.new()
+	_sword_hand.name = "SwordHand"
+	_sword_hand.bone_name = "RightHand"
+	_skeleton.add_child(_sword_hand)
+	_sword_back = BoneAttachment3D.new()
+	_sword_back.name = "SwordBack"
+	_sword_back.bone_name = "Chest"
+	_skeleton.add_child(_sword_back)
+	_sword = SwordBuilder.build_sword()
+	_attach_sword(_sword_equipped)
 
 
 func play_wave() -> void:
@@ -236,6 +345,9 @@ func set_cheerful(duration: float = 1.6) -> void:
 
 func update_locomotion(planar_speed: float, on_floor: bool, vel_y: float, walk_ref: float = 3.2, run_threshold: float = 4.6) -> void:
 	if _anim_player == null:
+		return
+
+	if _action != "":
 		return
 
 	if _is_waving:
@@ -351,6 +463,7 @@ func _rebuild_now() -> void:
 
 	_update_materials()
 	_rebuild_animations()
+	_setup_sword()
 
 
 func _ensure_nodes() -> void:
