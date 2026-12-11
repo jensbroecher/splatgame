@@ -13,6 +13,8 @@ extends CharacterBody3D
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
 var is_in_dialogue: bool = false
+var _block_jump_until_release: bool = false
+var _post_dialogue_jump_cooldown: float = 0.0
 var _model_forward_sign: float = 1.0
 
 
@@ -37,36 +39,53 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if is_in_dialogue:
 		return
+	var wave_pressed := false
 	if event is InputEventKey:
 		var ke := event as InputEventKey
-		if ke.pressed and not ke.echo and ke.physical_keycode == KEY_F:
-			if is_on_floor() and anime_character:
-				anime_character.play_wave()
+		wave_pressed = ke.pressed and not ke.echo and ke.physical_keycode == KEY_F
+	elif event is InputEventJoypadButton:
+		var jb := event as InputEventJoypadButton
+		wave_pressed = jb.pressed and jb.button_index == JOY_BUTTON_Y
+	if wave_pressed and is_on_floor() and anime_character:
+		anime_character.play_wave()
 
 
 func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 
+	if _post_dialogue_jump_cooldown > 0.0:
+		_post_dialogue_jump_cooldown = maxf(0.0, _post_dialogue_jump_cooldown - delta)
+
+	var jump_held := Input.is_key_pressed(KEY_SPACE) or Input.is_action_pressed("ui_accept") or _is_joy_button_pressed(JOY_BUTTON_A)
+	if _block_jump_until_release and not jump_held:
+		_block_jump_until_release = false
+
 	var jump_pressed := false
-	if not is_in_dialogue:
-		jump_pressed = Input.is_key_pressed(KEY_SPACE) or Input.is_action_just_pressed("ui_accept")
+	if not is_in_dialogue and not _block_jump_until_release and _post_dialogue_jump_cooldown <= 0.0:
+		jump_pressed = Input.is_key_pressed(KEY_SPACE) or Input.is_action_just_pressed("ui_accept") or _is_joy_button_pressed(JOY_BUTTON_A)
 	if is_on_floor() and jump_pressed:
 		velocity.y = jump_velocity
 
-	var input_x: float = 0.0
-	var input_z: float = 0.0
+	var input_vec := Vector2.ZERO
 	if not is_in_dialogue:
-		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) or Input.is_action_pressed("ui_right"):
-			input_x += 1.0
-		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or Input.is_action_pressed("ui_left"):
-			input_x -= 1.0
-		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or Input.is_action_pressed("ui_down"):
-			input_z += 1.0
-		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or Input.is_action_pressed("ui_up"):
-			input_z -= 1.0
+		var digital := Vector2.ZERO
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) or Input.is_action_pressed("ui_right") or _is_joy_button_pressed(JOY_BUTTON_DPAD_RIGHT):
+			digital.x += 1.0
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or Input.is_action_pressed("ui_left") or _is_joy_button_pressed(JOY_BUTTON_DPAD_LEFT):
+			digital.x -= 1.0
+		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or Input.is_action_pressed("ui_down") or _is_joy_button_pressed(JOY_BUTTON_DPAD_DOWN):
+			digital.y += 1.0
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or Input.is_action_pressed("ui_up") or _is_joy_button_pressed(JOY_BUTTON_DPAD_UP):
+			digital.y -= 1.0
 
-	var input_dir := Vector2(input_x, input_z).normalized()
+		if digital.length_squared() > 0.01:
+			input_vec = digital.normalized()
+		else:
+			input_vec = _get_joy_left_stick()
+
+	var move_strength := clampf(input_vec.length(), 0.0, 1.0)
+	var input_dir := input_vec.normalized() if move_strength > 0.01 else Vector2.ZERO
 
 	var move_dir := Vector3.ZERO
 	var cam := get_viewport().get_camera_3d()
@@ -81,8 +100,9 @@ func _physics_process(delta: float) -> void:
 	else:
 		move_dir = Vector3(input_dir.x, 0.0, input_dir.y).normalized()
 
-	# Hold Shift or Ctrl to walk gently; default WASD runs briskly
-	var desired_max_speed := walk_speed if Input.is_key_pressed(KEY_CTRL) else speed
+	# Hold Ctrl or LB/L1 to walk gently; analog stick tilt also smoothly scales speed!
+	var slow_walk := Input.is_key_pressed(KEY_CTRL) or _is_joy_button_pressed(JOY_BUTTON_LEFT_SHOULDER)
+	var desired_max_speed := (walk_speed if slow_walk else speed) * move_strength
 
 	if move_dir.length_squared() > 0.01:
 		var target_vel := move_dir * desired_max_speed
@@ -110,3 +130,28 @@ func _on_dialogue_started() -> void:
 
 func _on_dialogue_ended() -> void:
 	is_in_dialogue = false
+	_block_jump_until_release = true
+	_post_dialogue_jump_cooldown = 0.12
+
+
+func _is_joy_button_pressed(button: JoyButton) -> bool:
+	for dev in Input.get_connected_joypads():
+		if Input.is_joy_button_pressed(dev, button):
+			return true
+	return false
+
+
+func _get_joy_left_stick(deadzone: float = 0.18) -> Vector2:
+	var best := Vector2.ZERO
+	for dev in Input.get_connected_joypads():
+		var v := Vector2(
+			Input.get_joy_axis(dev, JOY_AXIS_LEFT_X),
+			Input.get_joy_axis(dev, JOY_AXIS_LEFT_Y)
+		)
+		var mag := v.length()
+		if mag > deadzone:
+			var scaled := clampf((mag - deadzone) / (1.0 - deadzone), 0.0, 1.0)
+			var candidate := v.normalized() * scaled
+			if candidate.length_squared() > best.length_squared():
+				best = candidate
+	return best

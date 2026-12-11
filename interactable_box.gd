@@ -58,6 +58,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not is_interact and event is InputEventKey:
 		var key_event: InputEventKey = event as InputEventKey
 		is_interact = key_event.pressed and not key_event.echo and key_event.physical_keycode == KEY_E
+	elif not is_interact and event is InputEventJoypadButton:
+		var jb := event as InputEventJoypadButton
+		is_interact = jb.pressed and jb.button_index == JOY_BUTTON_X
 
 	if is_interact:
 		get_viewport().set_input_as_handled()

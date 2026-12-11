@@ -177,15 +177,22 @@ func _button_style(primary: bool, bright: bool) -> StyleBoxFlat:
 func _unhandled_input(event: InputEvent) -> void:
 	if _closed:
 		return
-	if not (event is InputEventKey and event.pressed and not event.echo):
-		return
-	var key := (event as InputEventKey).physical_keycode
-	if key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_SPACE:
-		get_viewport().set_input_as_handled()
-		_on_start_pressed()
-	elif key == KEY_ESCAPE:
-		get_viewport().set_input_as_handled()
-		_on_quit_pressed()
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key := (event as InputEventKey).physical_keycode
+		if key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_SPACE:
+			get_viewport().set_input_as_handled()
+			_on_start_pressed()
+		elif key == KEY_ESCAPE:
+			get_viewport().set_input_as_handled()
+			_on_quit_pressed()
+	elif event is InputEventJoypadButton and event.pressed:
+		var jb := event as InputEventJoypadButton
+		if jb.button_index == JOY_BUTTON_A or jb.button_index == JOY_BUTTON_START:
+			get_viewport().set_input_as_handled()
+			_on_start_pressed()
+		elif jb.button_index == JOY_BUTTON_B:
+			get_viewport().set_input_as_handled()
+			_on_quit_pressed()
 
 
 func _on_start_pressed() -> void:

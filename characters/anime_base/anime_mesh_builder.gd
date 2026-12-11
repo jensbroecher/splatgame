@@ -19,6 +19,7 @@ enum HairStyle {
 	LONG_FLOWING = 4,
 	TWIN_BUNS = 5,
 	NONE = 6,
+	ROYAL_BEARD = 7,
 }
 
 enum TopStyle {
@@ -28,6 +29,7 @@ enum TopStyle {
 	TSHIRT_CASUAL = 3,
 	PUFF_BLOUSE = 4,
 	VEST_SHIRT = 5,
+	ROYAL_ROBE = 6,
 }
 
 enum BottomStyle {
@@ -50,6 +52,7 @@ enum AccessoryStyle {
 	BERET_HAT = 3,
 	WITCH_HAT = 4,
 	COZY_SCARF = 5,
+	ROYAL_CROWN_CAPE = 6,
 }
 
 # Bone indices (guaranteed parent-before-child ordering)
@@ -265,7 +268,7 @@ static func build_body_mesh_filtered(
 	_add_loft(st, neck_rings, 16, true, true)
 
 	# 2. Left & Right Arms + Stylized Anime Hands (trimmed inside sleeve cuffs so elbows never poke)
-	var long_sleeves := (top == TopStyle.HOODIE_JACKET or top == TopStyle.VEST_SHIRT)
+	var long_sleeves := (top == TopStyle.HOODIE_JACKET or top == TopStyle.VEST_SHIRT or top == TopStyle.ROYAL_ROBE)
 	var arm_scale := 0.91 if fem else 1.0
 	_add_arm(st, 1.0, B_L_SHOULDER, B_L_UPPER_ARM, B_L_LOWER_ARM, B_L_HAND, long_sleeves, arm_scale)
 	_add_arm(st, -1.0, B_R_SHOULDER, B_R_UPPER_ARM, B_R_LOWER_ARM, B_R_HAND, long_sleeves, arm_scale)
@@ -406,6 +409,8 @@ static func build_hair_mesh(style: HairStyle) -> ArrayMesh:
 			_build_hair_long_flowing(st)
 		HairStyle.TWIN_BUNS:
 			_build_hair_twin_buns(st)
+		HairStyle.ROYAL_BEARD:
+			_build_hair_royal_beard(st)
 
 	return _finish_st(st)
 
@@ -775,6 +780,102 @@ static func _build_hair_twin_buns(st: SurfaceTool) -> void:
 		)
 
 
+static func _build_hair_royal_beard(st: SurfaceTool) -> void:
+	# Noble swept-back silver hair (open forehead for the royal crown) + shoulder-length regal locks
+	var back_count := 11
+	for i in range(back_count):
+		var frac := float(i) / float(back_count - 1)
+		var theta := lerpf(-PI * 1.32, -PI * 0.68 + PI * 1.36, frac)
+		if cos(theta) > 0.30:
+			continue
+		var is_side := absf(sin(theta)) > 0.72
+		var end_y := 1.09 if is_side else 1.04
+		var root := Vector3(sin(theta) * 0.125, 1.385, cos(theta) * 0.125)
+		var mid := Vector3(sin(theta) * 0.172, 1.245, cos(theta) * 0.166)
+		var tip := Vector3(sin(theta) * 0.164, end_y, cos(theta) * 0.154 - (0.018 if not is_side else 0.0))
+		_add_hair_lock(st, [root, mid, tip], 0.044, 0.020, {B_HEAD: 0.85, B_NECK: 0.15}, 0.30)
+
+	# Swept-back temple waves framing the face cleanly below the crown
+	for sx: float in [-1.0, 1.0]:
+		_add_hair_lock(
+			st,
+			[
+				Vector3(sx * 0.095, 1.385, 0.105),
+				Vector3(sx * 0.152, 1.320, 0.058),
+				Vector3(sx * 0.154, 1.185, 0.020),
+			],
+			0.032, 0.016, {B_HEAD: 1.0}, 0.25
+		)
+		# Fluffy sideburns connecting temples into the royal beard
+		_add_hair_lock(
+			st,
+			[
+				Vector3(sx * 0.132, 1.255, 0.048),
+				Vector3(sx * 0.126, 1.185, 0.088),
+				Vector3(sx * 0.082, 1.115, 0.122),
+			],
+			0.030, 0.018, {B_HEAD: 1.0}, 0.20
+		)
+
+	# Expressive bushy silver eyebrows perched cleanly above the eyes
+	for sx: float in [-1.0, 1.0]:
+		_add_swept_chain(
+			st,
+			[
+				Vector3(sx * 0.018, 1.318, 0.136),
+				Vector3(sx * 0.054, 1.328, 0.132),
+				Vector3(sx * 0.088, 1.314, 0.114),
+			],
+			[0.011, 0.014, 0.008],
+			[0.010, 0.012, 0.007],
+			Color(1.0, 0.0, 0.0, 1.0),
+			[{B_HEAD: 1.0}, {B_HEAD: 1.0}, {B_HEAD: 1.0}],
+			8, true, true,
+		)
+
+	# Lush royal handlebar / walrus mustache below the nose
+	for sx: float in [-1.0, 1.0]:
+		_add_swept_chain_gradient(
+			st,
+			[
+				Vector3(sx * 0.006, 1.204, 0.146),
+				Vector3(sx * 0.048, 1.198, 0.148),
+				Vector3(sx * 0.092, 1.180, 0.132),
+				Vector3(sx * 0.116, 1.164, 0.106),
+			],
+			[0.018, 0.024, 0.019, 0.008],
+			[0.015, 0.019, 0.015, 0.007],
+			[{B_HEAD: 1.0}, {B_HEAD: 1.0}, {B_HEAD: 1.0}, {B_HEAD: 1.0}],
+			10, 0.35
+		)
+
+	# Main sculpted flowing royal beard cascading down from chin over upper chest
+	var beard_rings: Array[Dictionary] = [
+		_y_ring(Vector3(0.0, 1.175, 0.112), 0.088, 0.042, Color(0.96, 0.0, 0.0, 1.0), {B_HEAD: 1.0}),
+		_y_ring(Vector3(0.0, 1.125, 0.136), 0.092, 0.048, Color(1.00, 0.0, 0.0, 1.0), {B_HEAD: 0.95, B_NECK: 0.05}),
+		_y_ring(Vector3(0.0, 1.055, 0.148), 0.078, 0.044, Color(0.98, 0.15, 0.0, 1.0), {B_HEAD: 0.85, B_CHEST: 0.15}),
+		_y_ring(Vector3(0.0, 0.985, 0.150), 0.056, 0.034, Color(0.94, 0.35, 0.0, 1.0), {B_HEAD: 0.72, B_CHEST: 0.28}),
+		_y_ring(Vector3(0.0, 0.925, 0.144), 0.024, 0.018, Color(0.90, 0.55, 0.0, 1.0), {B_HEAD: 0.65, B_CHEST: 0.35}),
+	]
+	_add_loft(st, beard_rings, 14, true, true)
+
+	# Flanking layered beard curls for rich 3/4 silhouette
+	for sx: float in [-1.0, 1.0]:
+		_add_swept_chain_gradient(
+			st,
+			[
+				Vector3(sx * 0.074, 1.168, 0.104),
+				Vector3(sx * 0.070, 1.085, 0.134),
+				Vector3(sx * 0.044, 0.995, 0.144),
+				Vector3(sx * 0.018, 0.942, 0.140),
+			],
+			[0.032, 0.034, 0.024, 0.010],
+			[0.024, 0.026, 0.018, 0.008],
+			[{B_HEAD: 1.0}, {B_HEAD: 0.90, B_NECK: 0.10}, {B_HEAD: 0.75, B_CHEST: 0.25}, {B_HEAD: 0.68, B_CHEST: 0.32}],
+			10, 0.50
+		)
+
+
 static func _add_hair_lock(
 	st: SurfaceTool,
 	pts: Array,
@@ -824,6 +925,8 @@ static func build_top_mesh(style: TopStyle, body_type: BodyType = BodyType.MASCU
 			_build_top_puff_blouse(st, fem)
 		TopStyle.VEST_SHIRT:
 			_build_top_vest_shirt(st, fem)
+		TopStyle.ROYAL_ROBE:
+			_build_top_royal_robe(st, fem)
 	return _finish_st(st)
 
 
@@ -1030,6 +1133,50 @@ static func _build_top_vest_shirt(st: SurfaceTool, fem: bool = false) -> void:
 	# Full secondary_color shirt sleeves!
 	_add_long_sleeve(st, 1.0, 1.0)
 	_add_long_sleeve(st, -1.0, 1.0)
+
+
+static func _build_top_royal_robe(st: SurfaceTool, fem: bool = false) -> void:
+	# Regal long royal surcoat/robe with gold waist sash, ivory hem trim, and embroidered front placket
+	var rings: Array[Dictionary] = [
+		_y_ring(Vector3(0, 0.44, 0.0), 0.205, 0.160, Color(0.96, 1.0, 0.0, 1), {B_HIPS: 0.55, B_L_UPPER_LEG: 0.225, B_R_UPPER_LEG: 0.225}), # Ivory fur/hem trim
+		_y_ring(Vector3(0, 0.475, 0.0), 0.198, 0.154, Color(0.96, 0.0, 1.0, 1), {B_HIPS: 0.60, B_L_UPPER_LEG: 0.20, B_R_UPPER_LEG: 0.20}), # Gold trim band
+		_y_ring(Vector3(0, 0.56, 0.0), 0.175, 0.136, Color(0.95, 0.0, 0.0, 1), {B_HIPS: 0.78, B_L_UPPER_LEG: 0.11, B_R_UPPER_LEG: 0.11}),
+		_y_ring(Vector3(0, 0.69, 0.0), 0.126, 0.098, Color(0.94, 0.0, 0.0, 1), {B_HIPS: 0.40, B_SPINE: 0.60}),
+		_y_ring(Vector3(0, 0.725, 0.0), 0.134, 0.106, Color(1.00, 0.0, 1.0, 1), {B_SPINE: 0.85, B_HIPS: 0.15}), # Wide gold royal belt
+		_y_ring(Vector3(0, 0.768, 0.0), 0.134, 0.106, Color(1.00, 0.0, 1.0, 1), {B_SPINE: 0.90, B_CHEST: 0.10}),
+		_y_ring(Vector3(0, 0.80, 0.004), 0.132, 0.102, Color(0.98, 0.0, 0.0, 1), {B_SPINE: 0.60, B_CHEST: 0.40}),
+		_y_ring(Vector3(0, 0.92, 0.010), 0.146, 0.110, Color(1.00, 0.0, 0.0, 1), {B_CHEST: 0.92, B_SPINE: 0.08}),
+		_y_ring(Vector3(0, 1.02, 0.004), 0.150, 0.098, Color(1.00, 0.0, 0.0, 1), {B_CHEST: 0.88, B_NECK: 0.12}),
+		_y_ring(Vector3(0, 1.055, 0.0), 0.086, 0.074, Color(1.00, 1.0, 0.0, 1), {B_CHEST: 0.55, B_NECK: 0.45}),
+	]
+	_add_loft(st, _shape_torso_rings(rings, fem), 24, false, false)
+
+	# Vertical gold-embroidered front royal sash/placket
+	_add_swept_chain(
+		st,
+		[
+			Vector3(0.0, 1.02, 0.102),
+			Vector3(0.0, 0.88, 0.116),
+			Vector3(0.0, 0.74, 0.114),
+			Vector3(0.0, 0.58, 0.142),
+			Vector3(0.0, 0.46, 0.162),
+		],
+		[0.022, 0.024, 0.026, 0.028, 0.030],
+		[0.008, 0.008, 0.009, 0.009, 0.009],
+		Color(1.0, 0.0, 1.0, 1.0),
+		[
+			{B_CHEST: 1.0},
+			{B_CHEST: 0.9, B_SPINE: 0.1},
+			{B_SPINE: 0.85, B_HIPS: 0.15},
+			{B_HIPS: 0.85, B_SPINE: 0.15},
+			{B_HIPS: 0.65, B_L_UPPER_LEG: 0.175, B_R_UPPER_LEG: 0.175},
+		],
+		8, true, true,
+	)
+
+	# Long royal sleeves in primary robe color with ivory/gold cuffs
+	_add_long_sleeve(st, 1.0, 0.0)
+	_add_long_sleeve(st, -1.0, 0.0)
 
 
 static func _add_sleeve(st: SurfaceTool, side: float, reach: float, cuffed: bool) -> void:
@@ -1328,6 +1475,8 @@ static func build_accessory_mesh(style: AccessoryStyle) -> ArrayMesh:
 			_build_acc_witch_hat(st)
 		AccessoryStyle.COZY_SCARF:
 			_build_acc_scarf(st)
+		AccessoryStyle.ROYAL_CROWN_CAPE:
+			_build_acc_royal_crown_cape(st)
 	return _finish_st(st)
 
 
@@ -1533,6 +1682,175 @@ static func _build_acc_scarf(st: SurfaceTool) -> void:
 		tail_cols,
 		[{B_CHEST: 1.0}, {B_CHEST: 1.0}, {B_CHEST: 0.75, B_SPINE: 0.25}, {B_CHEST: 0.5, B_SPINE: 0.5}],
 		10, true, true
+	)
+
+
+static func _build_acc_royal_crown_cape(st: SurfaceTool) -> void:
+	# 1. Golden Royal Crown perched cleanly on Head!
+	# Color channels: primary = crimson velvet cap, secondary = white ermine fur, detail = gleaming royal gold!
+	var crown_base := Vector3(0.0, 1.430, 0.002)
+	var crown_segs := 24
+	var crown_stacks := 5
+	var c_pos: Array = []
+	var c_uv: Array = []
+	var c_col: Array = []
+	var c_w: Array = []
+
+	for iy in range(crown_stacks + 1):
+		var v := float(iy) / float(crown_stacks)
+		var row_p: Array[Vector3] = []
+		var row_u: Array[Vector2] = []
+		var row_c: Array[Color] = []
+		var row_w: Array[Dictionary] = []
+
+		for ix in range(crown_segs + 1):
+			var u := float(ix) / float(crown_segs)
+			var theta := u * TAU
+			# 6 regal triangular crown points around the circlet
+			var spire := pow(0.5 + 0.5 * cos(theta * 6.0), 1.6)
+			var top_h := 0.068 + 0.068 * spire
+			var h := lerpf(0.0, top_h, v)
+			var flare := lerpf(1.0, 1.15, v)
+			var rx := 0.146 * flare
+			var rz := 0.142 * flare
+			var p := crown_base + Vector3(rx * sin(theta), h, rz * cos(theta))
+			var shade := lerpf(0.90, 1.0, v)
+			row_p.append(p)
+			row_u.append(Vector2(u, v))
+			row_c.append(Color(shade, 0.0, 1.0, 1.0)) # Pure gold (detail_color)
+			row_w.append({B_HEAD: 1.0})
+
+		c_pos.append(row_p)
+		c_uv.append(row_u)
+		c_col.append(row_c)
+		c_w.append(row_w)
+
+	_emit_grid(st, c_pos, c_uv, c_col, c_w, false)
+
+	# Thick lower gold circlet rim for solid regal silhouette
+	var rim_rings: Array[Dictionary] = [
+		_y_ring(crown_base + Vector3(0.0, -0.008, 0.0), 0.150, 0.146, Color(0.94, 0.0, 1.0, 1.0), {B_HEAD: 1.0}),
+		_y_ring(crown_base + Vector3(0.0, 0.018, 0.0), 0.154, 0.150, Color(1.00, 0.0, 1.0, 1.0), {B_HEAD: 1.0}),
+		_y_ring(crown_base + Vector3(0.0, 0.032, 0.0), 0.148, 0.144, Color(0.96, 0.0, 1.0, 1.0), {B_HEAD: 1.0}),
+	]
+	_add_loft(st, rim_rings, 24, true, true)
+
+	# Plush crimson velvet dome tucked inside the golden crown
+	var dome_rings: Array[Dictionary] = [
+		_y_ring(crown_base + Vector3(0.0, 0.020, 0.0), 0.136, 0.132, Color(0.90, 0.0, 0.0, 1.0), {B_HEAD: 1.0}),
+		_y_ring(crown_base + Vector3(0.0, 0.075, 0.0), 0.132, 0.128, Color(0.98, 0.0, 0.0, 1.0), {B_HEAD: 1.0}),
+		_y_ring(crown_base + Vector3(0.0, 0.112, 0.0), 0.088, 0.085, Color(1.00, 0.0, 0.0, 1.0), {B_HEAD: 1.0}),
+		_y_ring(crown_base + Vector3(0.0, 0.128, 0.0), 0.022, 0.022, Color(1.00, 0.0, 1.0, 1.0), {B_HEAD: 1.0}),
+	]
+	_add_loft(st, dome_rings, 18, false, true)
+
+	# Golden pearl finials atop each of the 6 crown points
+	for k in range(6):
+		var a := float(k) * (TAU / 6.0)
+		var tip_c := crown_base + Vector3(0.168 * sin(a), 0.140, 0.164 * cos(a))
+		var orb_rings: Array[Dictionary] = [
+			_y_ring(tip_c + Vector3(0.0, -0.012, 0.0), 0.011, 0.011, Color(0.94, 0.0, 1.0, 1.0), {B_HEAD: 1.0}),
+			_y_ring(tip_c, 0.016, 0.016, Color(1.00, 0.0, 1.0, 1.0), {B_HEAD: 1.0}),
+			_y_ring(tip_c + Vector3(0.0, 0.012, 0.0), 0.010, 0.010, Color(1.00, 0.0, 1.0, 1.0), {B_HEAD: 1.0}),
+		]
+		_add_loft(st, orb_rings, 8, true, true)
+
+	# Crimson ruby jewel centered on the front of the crown band
+	var gem_c := crown_base + Vector3(0.0, 0.022, 0.156)
+	var gem_rings: Array[Dictionary] = [
+		_y_ring(gem_c + Vector3(0.0, -0.014, 0.0), 0.016, 0.010, Color(0.92, 0.0, 0.0, 1.0), {B_HEAD: 1.0}),
+		_y_ring(gem_c, 0.022, 0.013, Color(1.00, 0.0, 0.0, 1.0), {B_HEAD: 1.0}),
+		_y_ring(gem_c + Vector3(0.0, 0.014, 0.0), 0.015, 0.009, Color(1.00, 0.0, 0.0, 1.0), {B_HEAD: 1.0}),
+	]
+	_add_loft(st, gem_rings, 8, true, true)
+
+	# 2. Long Royal Crimson Mantle / Cape with Plush White Ermine Fur Collar & Hem!
+	var segs := 30
+	var stacks := 9
+	var grid_pos: Array = []
+	var grid_uv: Array = []
+	var grid_col: Array = []
+	var grid_w: Array = []
+
+	for iy in range(stacks + 1):
+		var v := float(iy) / float(stacks) # 0 = lower cape hem, 1 = shoulder/collar
+		var row_pos: Array[Vector3] = []
+		var row_uv: Array[Vector2] = []
+		var row_col: Array[Color] = []
+		var row_w: Array[Dictionary] = []
+
+		for ix in range(segs + 1):
+			var u := float(ix) / float(segs)
+			var theta := u * TAU - PI # 0 = +Z front, +-PI = -Z back
+			var cos_t := cos(theta)
+			var sin_t := sin(theta)
+
+			var backness := 0.5 - 0.5 * cos_t
+			# Front opens cleanly at the chest to show the beard & robe; back sweeps grandly down to y = 0.24!
+			var low_y := lerpf(0.96, 0.24, pow(backness, 0.65))
+			var y := lerpf(low_y, 1.065, v)
+
+			var flare := (1.0 - v)
+			var wave := sin(theta * 8.0) * 0.014 * flare * backness
+			var rx := lerpf(0.118, 0.305, pow(1.0 - v * 0.78, 0.85)) + wave
+			var rz := lerpf(0.098, 0.245, pow(1.0 - v * 0.78, 0.85)) + wave
+			var z_shift := -0.068 * flare * backness
+
+			# Plush white ermine trim at both top mantle and bottom hem
+			var is_ermine := (v < 0.14 or v > 0.84)
+			var sec := 1.0 if is_ermine else 0.0
+			var w: Dictionary
+			if y > 0.86:
+				w = {B_CHEST: 0.88, B_NECK: 0.12}
+			elif y > 0.66:
+				w = {B_CHEST: 0.55, B_SPINE: 0.45}
+			else:
+				w = {B_SPINE: 0.35, B_HIPS: 0.65}
+
+			row_pos.append(Vector3(rx * sin_t, y, rz * cos_t + z_shift))
+			row_uv.append(Vector2(u, v))
+			row_col.append(Color(lerpf(0.92, 1.0, v), sec, 0.0, 1.0))
+			row_w.append(w)
+
+		grid_pos.append(row_pos)
+		grid_uv.append(row_uv)
+		grid_col.append(row_col)
+		grid_w.append(row_w)
+
+	_emit_grid(st, grid_pos, grid_uv, grid_col, grid_w, false)
+
+	# Plush puffy white ermine fur shoulder collar ring!
+	var fur_rings: Array[Dictionary] = [
+		_y_ring(Vector3(0.0, 0.995, -0.008), 0.188, 0.140, Color(0.94, 1.0, 0.0, 1.0), {B_CHEST: 0.90, B_NECK: 0.10}),
+		_y_ring(Vector3(0.0, 1.035, -0.008), 0.202, 0.150, Color(1.00, 1.0, 0.0, 1.0), {B_CHEST: 0.80, B_NECK: 0.20}),
+		_y_ring(Vector3(0.0, 1.072, -0.006), 0.172, 0.132, Color(0.98, 1.0, 0.0, 1.0), {B_CHEST: 0.65, B_NECK: 0.35}),
+		_y_ring(Vector3(0.0, 1.090, -0.004), 0.118, 0.098, Color(0.94, 1.0, 0.0, 1.0), {B_NECK: 0.60, B_CHEST: 0.40}),
+	]
+	_add_loft(st, fur_rings, 22, true, true)
+
+	# Twin golden shoulder clasps + draped golden royal chain across the collar
+	for sx: float in [-1.0, 1.0]:
+		var clasp_c := Vector3(sx * 0.108, 1.010, 0.118)
+		var clasp_rings: Array[Dictionary] = [
+			_y_ring(clasp_c + Vector3(0.0, -0.015, 0.0), 0.022, 0.016, Color(0.95, 0.0, 1.0, 1.0), {B_CHEST: 1.0}),
+			_y_ring(clasp_c + Vector3(0.0, 0.015, 0.0), 0.022, 0.016, Color(1.00, 0.0, 1.0, 1.0), {B_CHEST: 1.0}),
+		]
+		_add_loft(st, clasp_rings, 10, true, true)
+
+	_add_swept_chain(
+		st,
+		[
+			Vector3(-0.102, 1.010, 0.122),
+			Vector3(-0.048, 0.982, 0.134),
+			Vector3(0.0, 0.974, 0.138),
+			Vector3(0.048, 0.982, 0.134),
+			Vector3(0.102, 1.010, 0.122),
+		],
+		[0.010, 0.010, 0.011, 0.010, 0.010],
+		[0.008, 0.008, 0.009, 0.008, 0.008],
+		Color(1.0, 0.0, 1.0, 1.0),
+		[{B_CHEST: 1.0}, {B_CHEST: 1.0}, {B_CHEST: 1.0}, {B_CHEST: 1.0}, {B_CHEST: 1.0}],
+		8, true, true,
 	)
 
 

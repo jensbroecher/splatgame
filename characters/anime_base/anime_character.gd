@@ -19,6 +19,7 @@ enum CharacterPreset {
 	COZY_STREETWEAR = 5,
 	STARLIGHT_WITCH = 6,
 	TOWN_SCHOLAR = 7,
+	OLD_KING = 8,
 }
 
 @export var preset: CharacterPreset = CharacterPreset.SKY_ADVENTURER:
@@ -478,6 +479,7 @@ func _rebuild_animations() -> void:
 # ─── Built-in Anime Character Presets ────────────────────────────────────────
 
 func _apply_preset_values(p: CharacterPreset) -> void:
+	eye_scale = 1.0
 	match p:
 		CharacterPreset.SKY_ADVENTURER:
 			body_type = MeshBuilder.BodyType.MASCULINE
@@ -650,3 +652,29 @@ func _apply_preset_values(p: CharacterPreset) -> void:
 			accessory_primary_color = Color(0.24, 0.46, 0.58)
 			accessory_secondary_color = Color(0.92, 0.86, 0.72)
 			accessory_detail_color = Color(0.88, 0.68, 0.28)
+
+		CharacterPreset.OLD_KING:
+			body_type = MeshBuilder.BodyType.MASCULINE
+			hair_style = MeshBuilder.HairStyle.ROYAL_BEARD
+			top_style = MeshBuilder.TopStyle.ROYAL_ROBE
+			bottom_style = MeshBuilder.BottomStyle.TAPERED_PANTS
+			shoe_style = MeshBuilder.ShoeStyle.ADVENTURER_BOOTS
+			accessory_style = MeshBuilder.AccessoryStyle.ROYAL_CROWN_CAPE
+			skin_color = Color(0.95, 0.82, 0.74)
+			eye_color = Color(0.32, 0.48, 0.72)
+			blush_strength = 0.10
+			eye_scale = 0.88
+			hair_color = Color(0.93, 0.93, 0.96)
+			hair_tip_color = Color(0.76, 0.78, 0.86)
+			hair_accessory_color = Color(0.94, 0.76, 0.24)
+			top_primary_color = Color(0.18, 0.24, 0.52)
+			top_secondary_color = Color(0.96, 0.95, 0.90)
+			top_detail_color = Color(0.94, 0.76, 0.24)
+			bottom_primary_color = Color(0.16, 0.15, 0.22)
+			bottom_secondary_color = Color(0.76, 0.62, 0.26)
+			shoe_primary_color = Color(0.26, 0.16, 0.12)
+			shoe_secondary_color = Color(0.88, 0.74, 0.30)
+			shoe_detail_color = Color(0.95, 0.80, 0.28)
+			accessory_primary_color = Color(0.66, 0.12, 0.18)
+			accessory_secondary_color = Color(0.97, 0.96, 0.92)
+			accessory_detail_color = Color(0.96, 0.78, 0.22)

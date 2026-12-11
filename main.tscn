@@ -102,6 +102,13 @@ accent_color = Color(0.36, 0.78, 0.52, 1)
 character_preset = 4
 dialogue_lines = Array[String](["Hey traveler! You can hear the twin waterfalls echoing all the way across the valley.", "Cross the arched stone bridge behind me for the lotus pond, or climb the grand stairs North to the Cherry Blossom Arch!"])
 
+[node name="NPC_King" parent="NPCs" unique_id=1840291734 instance=ExtResource("20_npc")]
+transform = Transform3D(0.9659258, 0, -0.25881904, 0, 1, 0, 0.25881904, 0, 0.9659258, 1.4, 0, -3.2)
+npc_name = "King Aldric"
+accent_color = Color(0.95, 0.78, 0.26, 1)
+character_preset = 8
+dialogue_topic = "old_king"
+
 [node name="DioramaCamera" type="Camera3D" parent="." unique_id=1636770512 node_paths=PackedStringArray("target")]
 process_priority = -100
 transform = Transform3D(1, 0, 0, 0, 0.8585141, 0.51279, 0, -0.51279, 0.8585141, 0, 13.4206295, 21.296902)

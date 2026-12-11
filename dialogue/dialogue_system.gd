@@ -33,7 +33,9 @@ var _text_label: RichTextLabel
 var _next_indicator: Label
 var _choices_box: VBoxContainer
 var _choice_buttons: Array[Button] = []
+var _current_choices: Array = []
 var _selected_choice: int = 0
+var _stick_nav_dir: int = 0
 
 
 func _ready() -> void:
@@ -96,6 +98,7 @@ func close_dialogue() -> void:
 	_active = false
 	_typing = false
 	_waiting_for_choice = false
+	_stick_nav_dir = 0
 	_clear_choices()
 	_root_ctrl.visible = false
 	dialogue_ended.emit()
@@ -117,7 +120,7 @@ func _process(delta: float) -> void:
 			_finish_typing()
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
 	if not _active:
 		return
 	if Engine.get_process_frames() == _open_frame:
@@ -126,17 +129,53 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _waiting_for_choice and not _choice_buttons.is_empty():
 		if event is InputEventKey and event.pressed and not event.echo:
 			var ke := event as InputEventKey
-			if ke.physical_keycode == KEY_W or ke.physical_keycode == KEY_UP:
+			if ke.physical_keycode == KEY_W or ke.physical_keycode == KEY_UP or event.is_action_pressed("ui_up"):
 				_select_choice((_selected_choice - 1 + _choice_buttons.size()) % _choice_buttons.size())
 				get_viewport().set_input_as_handled()
 				return
-			elif ke.physical_keycode == KEY_S or ke.physical_keycode == KEY_DOWN:
+			elif ke.physical_keycode == KEY_S or ke.physical_keycode == KEY_DOWN or event.is_action_pressed("ui_down"):
 				_select_choice((_selected_choice + 1) % _choice_buttons.size())
 				get_viewport().set_input_as_handled()
 				return
-			elif ke.physical_keycode == KEY_E or ke.physical_keycode == KEY_SPACE or ke.physical_keycode == KEY_ENTER:
-				_choice_buttons[_selected_choice].pressed.emit()
+			elif ke.physical_keycode in [KEY_E, KEY_SPACE, KEY_ENTER] or event.is_action_pressed("interact") or event.is_action_pressed("ui_accept"):
 				get_viewport().set_input_as_handled()
+				_activate_choice(_selected_choice)
+				return
+			elif ke.physical_keycode == KEY_ESCAPE or event.is_action_pressed("ui_cancel"):
+				get_viewport().set_input_as_handled()
+				close_dialogue()
+				return
+		elif event is InputEventJoypadButton and event.pressed:
+			var jb := event as InputEventJoypadButton
+			if jb.button_index == JOY_BUTTON_DPAD_UP:
+				_select_choice((_selected_choice - 1 + _choice_buttons.size()) % _choice_buttons.size())
+				get_viewport().set_input_as_handled()
+				return
+			elif jb.button_index == JOY_BUTTON_DPAD_DOWN:
+				_select_choice((_selected_choice + 1) % _choice_buttons.size())
+				get_viewport().set_input_as_handled()
+				return
+			elif jb.button_index == JOY_BUTTON_A or jb.button_index == JOY_BUTTON_X:
+				get_viewport().set_input_as_handled()
+				_activate_choice(_selected_choice)
+				return
+			elif jb.button_index == JOY_BUTTON_B:
+				get_viewport().set_input_as_handled()
+				close_dialogue()
+				return
+		elif event is InputEventJoypadMotion:
+			var jm := event as InputEventJoypadMotion
+			if jm.axis == JOY_AXIS_LEFT_Y:
+				if jm.axis_value < -0.55 and _stick_nav_dir != -1:
+					_stick_nav_dir = -1
+					_select_choice((_selected_choice - 1 + _choice_buttons.size()) % _choice_buttons.size())
+					get_viewport().set_input_as_handled()
+				elif jm.axis_value > 0.55 and _stick_nav_dir != 1:
+					_stick_nav_dir = 1
+					_select_choice((_selected_choice + 1) % _choice_buttons.size())
+					get_viewport().set_input_as_handled()
+				elif absf(jm.axis_value) < 0.25:
+					_stick_nav_dir = 0
 				return
 		return
 
@@ -149,6 +188,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			if ke.physical_keycode in [KEY_E, KEY_SPACE, KEY_ENTER]:
 				advance = true
 			elif ke.physical_keycode == KEY_ESCAPE:
+				get_viewport().set_input_as_handled()
+				close_dialogue()
+				return
+	elif event is InputEventJoypadButton:
+		var jb := event as InputEventJoypadButton
+		if jb.pressed:
+			if jb.button_index == JOY_BUTTON_A or jb.button_index == JOY_BUTTON_X:
+				advance = true
+			elif jb.button_index == JOY_BUTTON_B:
 				get_viewport().set_input_as_handled()
 				close_dialogue()
 				return
@@ -267,8 +315,9 @@ func _finish_typing() -> void:
 
 func _populate_choices(choices: Array) -> void:
 	_clear_choices()
-	for i in range(choices.size()):
-		var c: Dictionary = choices[i]
+	_current_choices = choices.duplicate()
+	for i in range(_current_choices.size()):
+		var c: Dictionary = _current_choices[i]
 		var btn := Button.new()
 		btn.text = "  ▸  " + String(c.get("label", "..."))
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -298,21 +347,32 @@ func _populate_choices(choices: Array) -> void:
 		btn.add_theme_stylebox_override("focus", focus_sb)
 		btn.add_theme_stylebox_override("pressed", focus_sb)
 
-		var next_key := String(c.get("next", "END"))
-		var cb = c.get("action", null)
-		btn.mouse_entered.connect(func(): _select_choice(i))
-		btn.pressed.connect(func():
-			if cb is Callable and cb.is_valid():
-				cb.call()
-			_waiting_for_choice = false
-			_clear_choices()
-			_enter_branch(next_key)
-		)
+		btn.mouse_entered.connect(_select_choice.bind(i))
+		btn.focus_entered.connect(_on_choice_focused.bind(i))
+		btn.pressed.connect(_activate_choice.bind(i))
 		_choices_box.add_child(btn)
 		_choice_buttons.append(btn)
 
 	if not _choice_buttons.is_empty():
 		_select_choice(0)
+
+
+func _on_choice_focused(idx: int) -> void:
+	if idx >= 0 and idx < _choice_buttons.size():
+		_selected_choice = idx
+
+
+func _activate_choice(idx: int) -> void:
+	if not _waiting_for_choice or idx < 0 or idx >= _current_choices.size():
+		return
+	var c: Dictionary = _current_choices[idx]
+	var next_key := String(c.get("next", "END"))
+	var cb = c.get("action", null)
+	_waiting_for_choice = false
+	_clear_choices()
+	if cb is Callable and cb.is_valid():
+		cb.call()
+	_enter_branch(next_key)
 
 
 func _select_choice(idx: int) -> void:
@@ -324,6 +384,7 @@ func _select_choice(idx: int) -> void:
 
 func _clear_choices() -> void:
 	_choice_buttons.clear()
+	_current_choices.clear()
 	if _choices_box:
 		for c in _choices_box.get_children():
 			c.queue_free()

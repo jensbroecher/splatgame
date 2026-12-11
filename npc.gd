@@ -18,7 +18,7 @@ const AnimeCharScript := preload("res://characters/anime_base/anime_character.gd
 		character_preset = v
 		_apply_appearance()
 
-@export_enum("custom_lines", "hana_florist", "celeste_witch") var dialogue_topic: String = "custom_lines"
+@export_enum("custom_lines", "hana_florist", "celeste_witch", "old_king") var dialogue_topic: String = "custom_lines"
 
 @export_multiline var dialogue_lines: Array[String] = [
 	"Hello there! Lovely weather for a walk today.",
@@ -81,6 +81,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not is_interact and event is InputEventKey:
 		var ke := event as InputEventKey
 		is_interact = ke.pressed and not ke.echo and ke.physical_keycode == KEY_E
+	elif not is_interact and event is InputEventJoypadButton:
+		var jb := event as InputEventJoypadButton
+		is_interact = jb.pressed and jb.button_index == JOY_BUTTON_X
 
 	if is_interact:
 		get_viewport().set_input_as_handled()
@@ -112,6 +115,8 @@ func start_dialogue() -> void:
 			ds.start_conversation(npc_name, _build_hana_dialogue(), accent_color)
 		"celeste_witch":
 			ds.start_conversation(npc_name, _build_celeste_dialogue(), accent_color)
+		"old_king":
+			ds.start_conversation(npc_name, _build_old_king_dialogue(), accent_color)
 		_:
 			ds.start_simple(npc_name, dialogue_lines, accent_color)
 
@@ -170,6 +175,35 @@ func _build_celeste_dialogue() -> Dictionary:
 		],
 		"bye": [
 			"May the starlight guide your steps, traveler!"
+		]
+	}
+
+
+func _build_old_king_dialogue() -> Dictionary:
+	return {
+		"start": [
+			"Ho ho! Well met, young traveler. I am Aldric — once sovereign of these ancient hills, now merely a keeper of its quiet stories.",
+			{
+				"prompt": "What brings you before an old king's gaze?",
+				"choices": [
+					{"label": "That's a magnificent crown and beard!", "next": "crown", "action": _cheer},
+					{"label": "Tell me about the Sanctuary Arch.", "next": "sanctuary"},
+					{"label": "Farewell, Your Majesty!", "next": "bye"},
+				]
+			}
+		],
+		"crown": [
+			"Haha! A heavy bit of gold to carry on a stroll, I admit — though my royal cloak keeps the valley breeze at bay.",
+			"As for the beard, it took sixty winters of patience to grow to such regal proportions!",
+			{"next": "bye"}
+		],
+		"sanctuary": [
+			"Climb the northern steps past the cherry trees and you will find the Sanctuary Arch.",
+			"Through its shimmering gate lies the Sunken Garden — a place my ancestors built long before my reign.",
+			{"next": "bye"}
+		],
+		"bye": [
+			"Walk with courage and curiosity, traveler. The realm is yours to explore!"
 		]
 	}
 
