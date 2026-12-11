@@ -20,6 +20,7 @@
 [ext_resource type="PackedScene" uid="uid://bhhh20816bpr2" path="res://interactable_box.tscn" id="19_box"]
 [ext_resource type="PackedScene" path="res://npc.tscn" id="20_npc"]
 [ext_resource type="PackedScene" path="res://level_portal.tscn" id="22_sunken_gate"]
+[ext_resource type="PackedScene" path="res://puka.tscn" id="23_puka"]
 
 [sub_resource type="Environment" id="Environment_dg77c"]
 background_mode = 1
@@ -77,6 +78,9 @@ metadata/_editor_floor_ = Vector3(0, 0, 0)
 
 [node name="Player" parent="." unique_id=1511051396 instance=ExtResource("4_kek77")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1.4)
+
+[node name="Puka" parent="." instance=ExtResource("23_puka")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.6, 0.2, 2.8)
 
 [node name="InteractableBox" parent="." unique_id=789123450 instance=ExtResource("19_box")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 0, 1.2)
