@@ -1132,6 +1132,108 @@ void fragment() {
 		SPECULAR = 0.35;
 		METALLIC = 0.0;
 	}
+	// Part 7: Warm Cottage Plaster / Stucco Wall
+	else if (v_part_id == 7) {
+		vec2 p_uv = vec2(v_world.x + v_world.z, v_world.y) * 2.2;
+		float grain = fbm2(p_uv * 2.4);
+		float blotch = fbm2(p_uv * 0.55 + vec2(4.2, 1.9));
+		vec3 base = mix(vec3(0.89, 0.85, 0.76), vec3(0.96, 0.93, 0.86), grain * 0.6 + blotch * 0.4);
+		// Subtle warm AO darkening near wall base & eaves
+		float h_ao = mix(0.88, 1.0, smoothstep(0.0, 0.45, fract(v_world.y * 0.5)));
+		ALBEDO = base * h_ao;
+		NORMAL = (VIEW_MATRIX * vec4(v_world_normal, 0.0)).xyz;
+		ROUGHNESS = 0.88;
+		SPECULAR = 0.14;
+		METALLIC = 0.0;
+	}
+	// Part 8: Terracotta / Cottage Red Shingle Roof
+	else if (v_part_id == 8) {
+		vec2 r_uv = vec2((v_world.x + v_world.z) * 2.4, v_world.y * 4.8);
+		if (abs(v_world_normal.x) > abs(v_world_normal.z)) {
+			r_uv = vec2(v_world.z * 3.0, v_world.y * 4.8);
+		} else {
+			r_uv = vec2(v_world.x * 3.0, v_world.y * 4.8);
+		}
+		float row = floor(r_uv.y);
+		float col_idx = floor(r_uv.x + mod(row, 2.0) * 0.5);
+		vec2 cell_f = fract(vec2(r_uv.x + mod(row, 2.0) * 0.5, r_uv.y));
+		float tile_var = hash21(vec2(col_idx, row));
+		vec3 clay_a = vec3(0.58, 0.21, 0.14);
+		vec3 clay_b = vec3(0.74, 0.30, 0.19);
+		vec3 col = mix(clay_a, clay_b, tile_var);
+		// Overlapping shingle shadow lip at bottom of each row + subtle vertical gap
+		float row_lip = smoothstep(0.0, 0.18, cell_f.y);
+		float col_gap = smoothstep(0.0, 0.08, cell_f.x) * (1.0 - smoothstep(0.92, 1.0, cell_f.x));
+		col *= mix(0.66, 1.06, row_lip) * mix(0.80, 1.0, col_gap);
+		ALBEDO = col;
+		NORMAL = (VIEW_MATRIX * vec4(v_world_normal, 0.0)).xyz;
+		ROUGHNESS = 0.72;
+		SPECULAR = 0.28;
+		METALLIC = 0.0;
+	}
+	// Part 9: Warm Glowing Cottage Window Glass
+	else if (v_part_id == 9) {
+		vec2 g_uv = v_mesh_uv;
+		float diag_glint = smoothstep(0.52, 0.62, g_uv.x + g_uv.y * 0.6) * (1.0 - smoothstep(0.68, 0.76, g_uv.x + g_uv.y * 0.6));
+		vec3 warm_inner = mix(vec3(0.98, 0.82, 0.48), vec3(0.76, 0.88, 0.96), smoothstep(0.15, 0.92, g_uv.y) * 0.45);
+		warm_inner = mix(warm_inner, vec3(1.0, 0.99, 0.95), diag_glint * 0.55);
+		ALBEDO = warm_inner;
+		EMISSION = vec3(0.95, 0.72, 0.32) * 0.32;
+		NORMAL = (VIEW_MATRIX * vec4(v_world_normal, 0.0)).xyz;
+		ROUGHNESS = 0.14;
+		SPECULAR = 0.88;
+		METALLIC = 0.0;
+	}
+	// Part 10: Dark Oak Timber Beams, Frames & Cottage Doors
+	else if (v_part_id == 10) {
+		float grain = fbm2(vec2(v_world.x * 5.0 + v_world.z * 5.0, v_world.y * 14.0));
+		vec3 oak_a = vec3(0.24, 0.15, 0.09);
+		vec3 oak_b = vec3(0.36, 0.23, 0.14);
+		vec3 col = mix(oak_a, oak_b, grain);
+		col *= mix(0.90, 1.05, smoothstep(0.0, 0.9, abs(v_world_normal.y)));
+		ALBEDO = col;
+		NORMAL = (VIEW_MATRIX * vec4(v_world_normal, 0.0)).xyz;
+		ROUGHNESS = 0.76;
+		SPECULAR = 0.22;
+		METALLIC = 0.0;
+	}
+	// Part 11: Cottage Brick / Chimney Masonry
+	else if (v_part_id == 11) {
+		vec2 b_uv = vec2((v_world.x + v_world.z) * 2.4, v_world.y * 4.4);
+		float brow = floor(b_uv.y);
+		vec2 bf = fract(vec2(b_uv.x + mod(brow, 2.0) * 0.5, b_uv.y));
+		float bvar = hash21(vec2(floor(b_uv.x + mod(brow, 2.0) * 0.5), brow));
+		float mortar = 1.0 - smoothstep(0.06, 0.12, bf.x) * (1.0 - smoothstep(0.88, 0.94, bf.x))
+						   * smoothstep(0.09, 0.16, bf.y) * (1.0 - smoothstep(0.84, 0.91, bf.y));
+		vec3 brick = mix(vec3(0.56, 0.26, 0.19), vec3(0.72, 0.36, 0.24), bvar);
+		vec3 col = mix(brick, vec3(0.76, 0.73, 0.67), mortar * 0.85);
+		ALBEDO = col;
+		NORMAL = (VIEW_MATRIX * vec4(v_world_normal, 0.0)).xyz;
+		ROUGHNESS = 0.82;
+		SPECULAR = 0.20;
+		METALLIC = 0.0;
+	}
+	// Part 12: Slate Blue-Gray Roof Shingles
+	else if (v_part_id == 12) {
+		vec2 r_uv = (abs(v_world_normal.x) > abs(v_world_normal.z))
+			? vec2(v_world.z * 3.0, v_world.y * 4.8)
+			: vec2(v_world.x * 3.0, v_world.y * 4.8);
+		float row = floor(r_uv.y);
+		float col_idx = floor(r_uv.x + mod(row, 2.0) * 0.5);
+		vec2 cell_f = fract(vec2(r_uv.x + mod(row, 2.0) * 0.5, r_uv.y));
+		float tile_var = hash21(vec2(col_idx, row));
+		vec3 slate_a = vec3(0.22, 0.27, 0.36);
+		vec3 slate_b = vec3(0.34, 0.40, 0.50);
+		vec3 col = mix(slate_a, slate_b, tile_var);
+		float row_lip = smoothstep(0.0, 0.18, cell_f.y);
+		float col_gap = smoothstep(0.0, 0.08, cell_f.x) * (1.0 - smoothstep(0.92, 1.0, cell_f.x));
+		col *= mix(0.66, 1.06, row_lip) * mix(0.80, 1.0, col_gap);
+		ALBEDO = col;
+		NORMAL = (VIEW_MATRIX * vec4(v_world_normal, 0.0)).xyz;
+		ROUGHNESS = 0.64;
+		SPECULAR = 0.34;
+		METALLIC = 0.0;
+	}
 	// Part 0 & 6: Ground Biomes, Water, Path Accents, Slopes, Half-Terraces & Cliff Tops
 	else {
 		vec2 p = (wpos - map_origin) / max(cell_size, 0.001);

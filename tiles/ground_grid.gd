@@ -10,7 +10,7 @@ extends GridMap
 ## - Native two-way sync with GridMapEditor floor (Q/E), Undo/Redo safe, plus
 ##   Auto-Smooth & Align pass and API hooks for the Ground Tools editor plugin.
 
-const LIBRARY_VERSION := 7
+const LIBRARY_VERSION := 8
 const LIBRARY_CACHE_PATH := "res://tiles/ground_mesh_library.res"
 
 # Group 1: Ground Biomes (0..14)
@@ -73,6 +73,24 @@ const TILE_CLIFF_CURVED_OUTER := 45
 const TILE_CLIFF_CURVED_INNER := 46
 const TILE_CLIFF_WATERFALL := 47
 
+# Group 7: House & Cottage Building Tiles (48..63)
+const TILE_HOUSE_FLOOR := 48
+const TILE_HOUSE_WALL := 49
+const TILE_HOUSE_WALL_CORNER := 50
+const TILE_HOUSE_STONE_WALL := 51
+const TILE_HOUSE_WINDOW := 52
+const TILE_HOUSE_DOOR_OPEN := 53
+const TILE_HOUSE_DOOR_CLOSED := 54
+const TILE_HOUSE_PILLAR := 55
+const TILE_HOUSE_ROOF_SLOPE := 56
+const TILE_HOUSE_ROOF_OUTER := 57
+const TILE_HOUSE_ROOF_INNER := 58
+const TILE_HOUSE_ROOF_RIDGE := 59
+const TILE_HOUSE_GABLE := 60
+const TILE_HOUSE_ROOF_SLATE := 61
+const TILE_HOUSE_ROOF_SLATE_OUTER := 62
+const TILE_HOUSE_CHIMNEY := 63
+
 const NAMES := [
 	# Group 1: Ground Biomes (0..14)
 	"Grass",
@@ -128,6 +146,23 @@ const NAMES := [
 	"Cliff Curved Outer (+1m)",
 	"Cliff Curved Inner (+1m)",
 	"Waterfall Cliff (+1m)",
+	# Group 7: House & Cottage Building Tiles (48..63)
+	"House Wood Floor",
+	"House Wall (Plaster)",
+	"House Wall Corner",
+	"House Wall (Stone)",
+	"House Window",
+	"House Doorway (Open)",
+	"House Door (Closed)",
+	"House Pillar / Porch",
+	"House Roof Slope (Red)",
+	"House Roof Corner Outer (Red)",
+	"House Roof Corner Inner (Red)",
+	"House Roof Peak / Ridge (Red)",
+	"House Roof Gable Wall",
+	"House Roof Slope (Slate)",
+	"House Roof Corner Outer (Slate)",
+	"House Chimney",
 ]
 
 const TEX_PATHS := [
@@ -286,6 +321,12 @@ static func is_water_tile(id: int) -> bool:
 
 static func is_bridge_or_dock(id: int) -> bool:
 	return id == TILE_WOOD_BRIDGE or id == TILE_STONE_BRIDGE or id == TILE_WOOD_DOCK
+
+static func is_building_tile(id: int) -> bool:
+	return id >= TILE_HOUSE_FLOOR and id <= TILE_HOUSE_CHIMNEY
+
+static func is_roof_or_upper_tile(id: int) -> bool:
+	return id >= TILE_HOUSE_ROOF_SLOPE and id <= TILE_HOUSE_CHIMNEY
 
 static func is_flat_bevelable(id: int) -> bool:
 	return (
@@ -524,7 +565,9 @@ func _cleanup_newly_stacked_columns() -> void:
 			if other == cell:
 				continue
 			var other_id := get_cell_item(other)
-			# Allow Bridge or Dock to stack cleanly ABOVE a lower water/ground cell!
+			# Allow Bridge, Dock, or Building tiles to stack cleanly in the same column!
+			if is_building_tile(new_id) or is_building_tile(other_id):
+				continue
 			if is_bridge_or_dock(new_id) and cell.y > other.y:
 				continue
 			if is_bridge_or_dock(other_id) and other.y > cell.y:
@@ -558,6 +601,9 @@ func auto_smooth_edges() -> int:
 			var hi_id := get_cell_item(highest)
 			for idx in range(1, arr.size()):
 				var low: Vector3i = arr[idx]
+				var low_id := get_cell_item(low)
+				if is_building_tile(hi_id) or is_building_tile(low_id):
+					continue
 				if is_bridge_or_dock(hi_id) and idx == 1:
 					continue
 				set_cell_item(low, INVALID_CELL_ITEM)
@@ -811,6 +857,38 @@ func _build_tile_mesh(id: int) -> ArrayMesh:
 			_build_stone_wall_geometry(st, id, true)
 		TILE_WOOD_FENCE:
 			_build_wood_fence_geometry(st, id)
+		TILE_HOUSE_FLOOR:
+			_build_house_floor_geometry(st, id)
+		TILE_HOUSE_WALL:
+			_build_house_wall_geometry(st, id, false, false)
+		TILE_HOUSE_WALL_CORNER:
+			_build_house_wall_geometry(st, id, true, false)
+		TILE_HOUSE_STONE_WALL:
+			_build_house_wall_geometry(st, id, false, true)
+		TILE_HOUSE_WINDOW:
+			_build_house_window_geometry(st, id)
+		TILE_HOUSE_DOOR_OPEN:
+			_build_house_door_geometry(st, id, true)
+		TILE_HOUSE_DOOR_CLOSED:
+			_build_house_door_geometry(st, id, false)
+		TILE_HOUSE_PILLAR:
+			_build_house_pillar_geometry(st, id)
+		TILE_HOUSE_ROOF_SLOPE:
+			_build_house_roof_slope_geometry(st, id, 8)
+		TILE_HOUSE_ROOF_OUTER:
+			_build_house_roof_outer_geometry(st, id, 8)
+		TILE_HOUSE_ROOF_INNER:
+			_build_house_roof_inner_geometry(st, id, 8)
+		TILE_HOUSE_ROOF_RIDGE:
+			_build_house_roof_ridge_geometry(st, id, 8)
+		TILE_HOUSE_GABLE:
+			_build_house_gable_geometry(st, id)
+		TILE_HOUSE_ROOF_SLATE:
+			_build_house_roof_slope_geometry(st, id, 12)
+		TILE_HOUSE_ROOF_SLATE_OUTER:
+			_build_house_roof_outer_geometry(st, id, 12)
+		TILE_HOUSE_CHIMNEY:
+			_build_house_chimney_geometry(st, id)
 		_:
 			_build_heightfield_geometry(st, id)
 
@@ -1296,6 +1374,336 @@ func _build_wood_fence_geometry(st: SurfaceTool, id: int) -> void:
 	_add_box_part(st, Vector3(-hx + 0.002, 0.18, fz - 0.035), Vector3(hx - 0.002, 0.27, fz + 0.035), id_r, 3)
 	_add_box_part(st, Vector3(-hx + 0.002, 0.46, fz - 0.035), Vector3(hx - 0.002, 0.56, fz + 0.035), id_r, 3)
 
+# --- Group 7: House & Cottage Building Tile Geometry ---
+
+func _add_house_floor_slab(st: SurfaceTool, id_r: float) -> void:
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	# Warm timber floor deck (y = -0.06..0.02)
+	_add_box_part(st, Vector3(-hx + 0.001, -0.06, -hz + 0.001), Vector3(hx - 0.001, 0.02, hz - 0.001), id_r, 3, true)
+
+func _build_house_floor_geometry(st: SurfaceTool, id: int) -> void:
+	var id_r := float(id) / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	_add_house_floor_slab(st, id_r)
+	# Subtle stone foundation sub-skirt underneath so porches/floors sit solidly on ground
+	_add_box_part(st, Vector3(-hx + 0.01, -0.18, -hz + 0.01), Vector3(hx - 0.01, -0.062, hz - 0.01), id_r, 2, false)
+
+func _add_half_timber_wall_segment(st: SurfaceTool, x0: float, x1: float, z0: float, z1: float, id_r: float, is_stone: bool) -> void:
+	# 2.0m-tall wall segment along X with stone plinth, plaster/stone body, and dark oak framing
+	var wall_h := 2.0
+	var plinth_h := 0.36
+	# Stone foundation plinth
+	_add_box_part(st, Vector3(x0, 0.0, z0 - 0.015), Vector3(x1, plinth_h, z1 + 0.015), id_r, 2, false)
+	if is_stone:
+		_add_box_part(st, Vector3(x0, plinth_h, z0), Vector3(x1, wall_h - 0.10, z1), id_r, 2, false)
+		# Top stone cornice
+		_add_box_part(st, Vector3(x0, wall_h - 0.10, z0 - 0.02), Vector3(x1, wall_h, z1 + 0.02), id_r, 2, true)
+	else:
+		# Main cream plaster wall
+		_add_box_part(st, Vector3(x0, plinth_h, z0), Vector3(x1, wall_h, z1), id_r, 7, false)
+		# Dark oak top beam, mid belt beam, and vertical posts
+		var pad := 0.018
+		_add_box_part(st, Vector3(x0, wall_h - 0.14, z0 - pad), Vector3(x1, wall_h + 0.01, z1 + pad), id_r, 10, true)
+		_add_box_part(st, Vector3(x0, 1.02, z0 - pad), Vector3(x1, 1.13, z1 + pad), id_r, 10, true)
+		_add_box_part(st, Vector3(x0, plinth_h - 0.02, z0 - pad), Vector3(x1, plinth_h + 0.08, z1 + pad), id_r, 10, true)
+		# Left, center, and right vertical oak timber posts (4mm proud of horizontal beams to prevent Z-fighting)
+		var vpad := pad + 0.004
+		var mid_x := (x0 + x1) * 0.5
+		_add_box_part(st, Vector3(x0 + 0.002, plinth_h, z0 - vpad), Vector3(minf(x0 + 0.13, x1), wall_h + 0.012, z1 + vpad), id_r, 10, false)
+		_add_box_part(st, Vector3(maxf(x1 - 0.13, x0), plinth_h, z0 - vpad), Vector3(x1 - 0.002, wall_h + 0.012, z1 + vpad), id_r, 10, false)
+		if x1 - x0 > 1.1:
+			_add_box_part(st, Vector3(mid_x - 0.06, plinth_h, z0 - vpad), Vector3(mid_x + 0.06, wall_h + 0.012, z1 + vpad), id_r, 10, false)
+
+func _add_half_timber_wall_z(st: SurfaceTool, z0: float, z1: float, x0: float, x1: float, id_r: float) -> void:
+	# 2.0m-tall West-edge half-timber wall running along Z
+	var wall_h := 2.0
+	var plinth_h := 0.36
+	var pad := 0.018
+	_add_box_part(st, Vector3(x0 - 0.015, 0.0, z0), Vector3(x1 + 0.015, plinth_h, z1), id_r, 2, false)
+	_add_box_part(st, Vector3(x0, plinth_h, z0), Vector3(x1, wall_h, z1), id_r, 7, false)
+	_add_box_part(st, Vector3(x0 - pad, wall_h - 0.14, z0), Vector3(x1 + pad, wall_h + 0.01, z1), id_r, 10, true)
+	_add_box_part(st, Vector3(x0 - pad, 1.02, z0), Vector3(x1 + pad, 1.13, z1), id_r, 10, true)
+	_add_box_part(st, Vector3(x0 - pad, plinth_h - 0.02, z0), Vector3(x1 + pad, plinth_h + 0.08, z1), id_r, 10, true)
+	var vpad := pad + 0.004
+	var mid_z := (z0 + z1) * 0.5
+	_add_box_part(st, Vector3(x0 - vpad, plinth_h, maxf(z1 - 0.13, z0)), Vector3(x1 + vpad, wall_h + 0.012, z1 - 0.002), id_r, 10, false)
+	if z1 - z0 > 1.1:
+		_add_box_part(st, Vector3(x0 - vpad, plinth_h, mid_z - 0.06), Vector3(x1 + vpad, wall_h + 0.012, mid_z + 0.06), id_r, 10, false)
+
+func _build_house_wall_geometry(st: SurfaceTool, id: int, is_corner: bool, is_stone: bool) -> void:
+	var id_r := float(id) / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var wt := 0.26
+	_add_house_floor_slab(st, id_r)
+
+	var n_x0 := (-hx + wt) if is_corner else (-hx + 0.002)
+	_add_half_timber_wall_segment(st, n_x0, hx - 0.002, -hz + 0.002, -hz + wt, id_r, is_stone)
+
+	if is_corner:
+		_add_half_timber_wall_z(st, -hz + wt, hz - 0.002, -hx + 0.002, -hx + wt, id_r)
+		# Heavy corner oak post & stone plinth wrapping the L-junction cleanly
+		_add_box_part(st, Vector3(-hx - 0.02, 0.0, -hz - 0.02), Vector3(-hx + wt + 0.02, 0.38, -hz + wt + 0.02), id_r, 2, false)
+		_add_box_part(st, Vector3(-hx - 0.025, 0.36, -hz - 0.025), Vector3(-hx + wt + 0.025, 2.02, -hz + wt + 0.025), id_r, 10, true)
+
+func _build_house_window_geometry(st: SurfaceTool, id: int) -> void:
+	var id_r := float(id) / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var wt := 0.26
+	var z0 := -hz + 0.002
+	var z1 := -hz + wt
+	var pad := 0.018
+	var win_hw := 0.46
+	var win_bot := 0.84
+	var win_top := 1.62
+	_add_house_floor_slab(st, id_r)
+
+	# Full-width stone foundation plinth
+	_add_box_part(st, Vector3(-hx + 0.002, 0.0, z0 - 0.015), Vector3(hx - 0.002, 0.36, z1 + 0.015), id_r, 2, false)
+	# Lower plaster panel under window & upper plaster header above window
+	_add_box_part(st, Vector3(-win_hw, 0.36, z0), Vector3(win_hw, win_bot, z1), id_r, 7, false)
+	_add_box_part(st, Vector3(-win_hw, win_top, z0), Vector3(win_hw, 2.0, z1), id_r, 7, false)
+	# Left and right plaster piers flanking the window
+	_add_box_part(st, Vector3(-hx + 0.002, 0.36, z0), Vector3(-win_hw, 2.0, z1), id_r, 7, false)
+	_add_box_part(st, Vector3(win_hw, 0.36, z0), Vector3(hx - 0.002, 2.0, z1), id_r, 7, false)
+
+	# Dark oak timber framing (top beam, bottom beam, corner posts)
+	var vpad := pad + 0.004
+	_add_box_part(st, Vector3(-hx + 0.002, 1.86, z0 - pad), Vector3(hx - 0.002, 2.01, z1 + pad), id_r, 10, true)
+	_add_box_part(st, Vector3(-hx + 0.002, 0.34, z0 - pad), Vector3(hx - 0.002, 0.44, z1 + pad), id_r, 10, true)
+	_add_box_part(st, Vector3(-hx + 0.002, 0.36, z0 - vpad), Vector3(-hx + 0.13, 2.012, z1 + vpad), id_r, 10, false)
+	_add_box_part(st, Vector3(hx - 0.13, 0.36, z0 - vpad), Vector3(hx - 0.002, 2.012, z1 + vpad), id_r, 10, false)
+
+	# Recessed warm glowing glass pane (part 9)
+	var mid_z := (z0 + z1) * 0.5
+	_add_box_part(st, Vector3(-win_hw + 0.04, win_bot + 0.03, mid_z - 0.03), Vector3(win_hw - 0.04, win_top - 0.03, mid_z + 0.03), id_r, 9, false)
+
+	# Window frame, cross mullions & protruding windowsill ledge
+	_add_box_part(st, Vector3(-win_hw - 0.06, win_bot - 0.06, z0 - 0.08), Vector3(win_hw + 0.06, win_bot + 0.04, z1 + 0.06), id_r, 10, true)
+	_add_box_part(st, Vector3(-win_hw - 0.04, win_top - 0.04, z0 - 0.04), Vector3(win_hw + 0.04, win_top + 0.05, z1 + 0.04), id_r, 10, true)
+	_add_box_part(st, Vector3(-win_hw - 0.04, win_bot, z0 - 0.03), Vector3(-win_hw + 0.05, win_top, z1 + 0.03), id_r, 10, false)
+	_add_box_part(st, Vector3(win_hw - 0.05, win_bot, z0 - 0.03), Vector3(win_hw + 0.04, win_top, z1 + 0.03), id_r, 10, false)
+	# Cross mullions
+	_add_box_part(st, Vector3(-0.025, win_bot, mid_z - 0.045), Vector3(0.025, win_top, mid_z + 0.045), id_r, 10, false)
+	var mid_y := (win_bot + win_top) * 0.5
+	_add_box_part(st, Vector3(-win_hw, mid_y - 0.025, mid_z - 0.045), Vector3(win_hw, mid_y + 0.025, mid_z + 0.045), id_r, 10, false)
+	# Decorative timber shutters on outside (-Z)
+	_add_box_part(st, Vector3(-win_hw - 0.28, win_bot + 0.02, z0 - 0.055), Vector3(-win_hw - 0.05, win_top - 0.02, z0 - 0.005), id_r, 3, true)
+	_add_box_part(st, Vector3(win_hw + 0.05, win_bot + 0.02, z0 - 0.055), Vector3(win_hw + 0.28, win_top - 0.02, z0 - 0.005), id_r, 3, true)
+
+func _build_house_door_geometry(st: SurfaceTool, id: int, is_open: bool) -> void:
+	var id_r := float(id) / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var wt := 0.26
+	var z0 := -hz + 0.002
+	var z1 := -hz + wt
+	var pad := 0.018
+	var door_hw := 0.50
+	var door_h := 1.72
+	_add_house_floor_slab(st, id_r)
+
+	# Left & right wall piers flanking the 1.0m-wide doorway
+	_add_box_part(st, Vector3(-hx + 0.002, 0.0, z0 - 0.015), Vector3(-door_hw, 0.36, z1 + 0.015), id_r, 2, false)
+	_add_box_part(st, Vector3(door_hw, 0.0, z0 - 0.015), Vector3(hx - 0.002, 0.36, z1 + 0.015), id_r, 2, false)
+	_add_box_part(st, Vector3(-hx + 0.002, 0.36, z0), Vector3(-door_hw, 2.0, z1), id_r, 7, false)
+	_add_box_part(st, Vector3(door_hw, 0.36, z0), Vector3(hx - 0.002, 2.0, z1), id_r, 7, false)
+	# Upper wall lintel over doorway
+	_add_box_part(st, Vector3(-door_hw, door_h, z0), Vector3(door_hw, 2.0, z1), id_r, 7, false)
+
+	# Heavy dark oak door frame & wall beams
+	_add_box_part(st, Vector3(-hx + 0.002, 1.86, z0 - pad), Vector3(hx - 0.002, 2.01, z1 + pad), id_r, 10, true)
+	_add_box_part(st, Vector3(-door_hw - 0.06, door_h - 0.04, z0 - 0.04), Vector3(door_hw + 0.06, door_h + 0.08, z1 + 0.04), id_r, 10, true)
+	_add_box_part(st, Vector3(-door_hw - 0.05, 0.0, z0 - 0.03), Vector3(-door_hw + 0.04, door_h, z1 + 0.03), id_r, 10, false)
+	_add_box_part(st, Vector3(door_hw - 0.04, 0.0, z0 - 0.03), Vector3(door_hw + 0.05, door_h, z1 + 0.03), id_r, 10, false)
+	# Outer corner posts
+	var vpad := pad + 0.004
+	_add_box_part(st, Vector3(-hx + 0.002, 0.36, z0 - vpad), Vector3(-hx + 0.13, 2.012, z1 + vpad), id_r, 10, false)
+	_add_box_part(st, Vector3(hx - 0.13, 0.36, z0 - vpad), Vector3(hx - 0.002, 2.012, z1 + vpad), id_r, 10, false)
+	# Stone doorstep threshold
+	_add_box_part(st, Vector3(-door_hw - 0.10, 0.0, z0 - 0.16), Vector3(door_hw + 0.10, 0.06, z1 + 0.04), id_r, 2, false)
+
+	if is_open:
+		# Cozy wooden door leaf swung open inward along the left jamb (+Z into the room)
+		_add_box_part(st, Vector3(-door_hw + 0.04, 0.06, z1 - 0.02), Vector3(-door_hw + 0.12, door_h - 0.06, z1 + 0.78), id_r, 3, true)
+		_add_box_part(st, Vector3(-door_hw + 0.03, 0.42, z1 + 0.02), Vector3(-door_hw + 0.13, 0.50, z1 + 0.74), id_r, 10, true)
+		_add_box_part(st, Vector3(-door_hw + 0.03, 1.24, z1 + 0.02), Vector3(-door_hw + 0.13, 1.32, z1 + 0.74), id_r, 10, true)
+	else:
+		# Closed recessed paneled cottage door with glowing upper window & timber crossbars
+		var mid_z := (z0 + z1) * 0.5
+		_add_box_part(st, Vector3(-door_hw + 0.04, 0.06, mid_z - 0.05), Vector3(door_hw - 0.04, door_h - 0.04, mid_z + 0.05), id_r, 3, false)
+		_add_box_part(st, Vector3(-door_hw + 0.08, 0.40, mid_z - 0.068), Vector3(door_hw - 0.08, 0.49, mid_z + 0.068), id_r, 10, true)
+		_add_box_part(st, Vector3(-door_hw + 0.08, 1.06, mid_z - 0.068), Vector3(door_hw - 0.08, 1.15, mid_z + 0.068), id_r, 10, true)
+		# Small warm glowing cottage door window
+		_add_box_part(st, Vector3(-0.20, 1.22, mid_z - 0.06), Vector3(0.20, 1.54, mid_z + 0.06), id_r, 9, false)
+		# Door handle
+		_add_box_part(st, Vector3(0.26, 0.86, z0 - 0.02), Vector3(0.35, 0.94, z1 + 0.02), id_r, 2, true)
+
+func _build_house_pillar_geometry(st: SurfaceTool, id: int) -> void:
+	var id_r := float(id) / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	_add_house_floor_slab(st, id_r)
+	# Sturdy NW porch pillar with stone plinth base and flared timber capital
+	var px := -hx + 0.18
+	var pz := -hz + 0.18
+	_add_box_part(st, Vector3(px - 0.15, 0.0, pz - 0.15), Vector3(px + 0.15, 0.32, pz + 0.15), id_r, 2, false)
+	_add_box_part(st, Vector3(px - 0.11, 0.32, pz - 0.11), Vector3(px + 0.11, 1.88, pz + 0.11), id_r, 10, false)
+	_add_box_part(st, Vector3(px - 0.17, 1.86, pz - 0.17), Vector3(px + 0.17, 2.01, pz + 0.17), id_r, 10, true)
+
+func _build_house_roof_slope_geometry(st: SurfaceTool, id: int, roof_part: int) -> void:
+	# Pitched shingled roof rising from South eaves (+Z, y=-0.09 with overhang) to North ridge (-Z, y=1.0)
+	var id_r := float(id) / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var ov := 0.18
+	var thick := 0.14
+	var z_top := -hz
+	var z_bot := hz + ov
+	var y_top := 1.0
+	var y_bot := -0.09
+	_add_sloped_beam(st, -hx, hx, z_top, z_bot, y_top - thick, y_top, y_bot - thick, y_bot, id_r, roof_part, true, true, true)
+	# Dark oak eave fascia trim tucked cleanly under the South overhang
+	_add_box_part(st, Vector3(-hx, y_bot - thick - 0.04, z_bot - 0.08), Vector3(hx, y_bot - 0.05, z_bot + 0.005), id_r, 10, true)
+
+func _emit_tri(
+	st: SurfaceTool,
+	p0: Vector3, p1: Vector3, p2: Vector3,
+	c0: Color, c1: Color, c2: Color
+) -> void:
+	var n := (p2 - p0).cross(p1 - p0).normalized()
+	if n.length_squared() < 0.0001:
+		n = Vector3.UP
+	st.set_normal(n)
+	st.set_color(c0)
+	st.add_vertex(p0)
+	st.set_normal(n)
+	st.set_color(c1)
+	st.add_vertex(p1)
+	st.set_normal(n)
+	st.set_color(c2)
+	st.add_vertex(p2)
+
+func _build_house_roof_outer_geometry(st: SurfaceTool, id: int, roof_part: int) -> void:
+	# Hip roof outer corner: peak at NW (-hx, 1.0, -hz), eaves along South (+hz+ov) and East (+hx+ov)
+	var id_r := float(id) / 255.0
+	var pg := float(roof_part) / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var ov := 0.18
+	var y_top := 1.0
+	var y_bot := -0.09
+	var thick := 0.14
+
+	var p_nw := Vector3(-hx, y_top, -hz)
+	var p_ne := Vector3(hx + ov, y_bot, -hz)
+	var p_sw := Vector3(-hx, y_bot, hz + ov)
+	var p_se := Vector3(hx + ov, y_bot, hz + ov)
+
+	var c_top := Color(id_r, pg, 0.0, 1.0)
+	var c_l := Color(id_r, pg, 0.0, 0.0)
+	var c_r := Color(id_r, pg, 1.0, 0.0)
+	var c_m := Color(id_r, pg, 1.0, 0.0)
+
+	# South hip slope (NW -> SE -> SW) & East hip slope (NW -> NE -> SE)
+	_emit_tri(st, p_nw, p_se, p_sw, c_top, c_r, c_l)
+	_emit_tri(st, p_nw, p_ne, p_se, c_top, c_l, c_m)
+	# Underside soffit faces
+	var off := Vector3(0.0, -thick, 0.0)
+	_emit_tri(st, p_nw + off, p_sw + off, p_se + off, c_top, c_l, c_r)
+	_emit_tri(st, p_nw + off, p_se + off, p_ne + off, c_top, c_m, c_l)
+	# Dark oak eave fascia trim tucked cleanly under South & East overhangs
+	_add_box_part(st, Vector3(-hx, y_bot - thick - 0.04, hz + ov - 0.08), Vector3(hx + ov, y_bot - 0.05, hz + ov + 0.005), id_r, 10, true)
+	_add_box_part(st, Vector3(hx + ov - 0.08, y_bot - thick - 0.04, -hz), Vector3(hx + ov + 0.005, y_bot - 0.05, hz + ov), id_r, 10, true)
+
+func _build_house_roof_inner_geometry(st: SurfaceTool, id: int, roof_part: int) -> void:
+	# Valley / inner L-corner roof: high (y=1.0) along North (-Z) and West (-X) edges, dipping to SE (+hx, +hz)
+	var id_r := float(id) / 255.0
+	var pg := float(roof_part) / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var y_top := 1.0
+	var y_bot := -0.09
+	var thick := 0.14
+
+	var p_nw := Vector3(-hx, y_top, -hz)
+	var p_ne := Vector3(hx, y_top, -hz)
+	var p_sw := Vector3(-hx, y_top, hz)
+	var p_se := Vector3(hx, y_bot, hz)
+
+	var c_nw := Color(id_r, pg, 0.0, 1.0)
+	var c_ne := Color(id_r, pg, 1.0, 1.0)
+	var c_sw := Color(id_r, pg, 0.0, 1.0)
+	var c_se := Color(id_r, pg, 1.0, 0.0)
+
+	# North-facing valley plane & West-facing valley plane
+	_emit_tri(st, p_nw, p_ne, p_se, c_nw, c_ne, c_se)
+	_emit_tri(st, p_nw, p_se, p_sw, c_nw, c_se, c_sw)
+	var off := Vector3(0.0, -thick, 0.0)
+	_emit_tri(st, p_nw + off, p_se + off, p_ne + off, c_nw, c_se, c_ne)
+	_emit_tri(st, p_nw + off, p_sw + off, p_se + off, c_nw, c_sw, c_se)
+
+func _build_house_roof_ridge_geometry(st: SurfaceTool, id: int, roof_part: int) -> void:
+	# Full A-frame double-pitched roof rising from both North & South eaves to central ridge at z=0
+	var id_r := float(id) / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var ov := 0.16
+	var thick := 0.14
+	var y_top := 1.0
+	var y_bot := -0.08
+	# South slope (z = 0 -> +hz+ov)
+	_add_sloped_beam(st, -hx, hx, 0.0, hz + ov, y_top - thick, y_top, y_bot - thick, y_bot, id_r, roof_part, false, true, true)
+	# North slope (z = -hz-ov -> 0)
+	_add_sloped_beam(st, -hx, hx, -hz - ov, 0.0, y_bot - thick, y_bot, y_top - thick, y_top, id_r, roof_part, true, false, true)
+	# Dark oak ridge cap beam along the crest
+	_add_box_part(st, Vector3(-hx, y_top - 0.04, -0.09), Vector3(hx, y_top + 0.09, 0.09), id_r, 10, true)
+
+func _build_house_gable_geometry(st: SurfaceTool, id: int) -> void:
+	# Triangular half-timber plaster gable end along North (-Z) edge (y = 0..1.0) with cute attic window!
+	var id_r := float(id) / 255.0
+	var pg := 7.0 / 255.0
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var z0 := -hz + 0.01
+	var z1 := -hz + 0.25
+	var c0 := Color(id_r, pg, 0.0, 0.0)
+	var c1 := Color(id_r, pg, 1.0, 0.0)
+	var ct := Color(id_r, pg, 0.5, 1.0)
+
+	# Front (+Z) & Back (-Z) triangular gable plaster faces
+	_emit_tri(st, Vector3(-hx, 0.0, z1), Vector3(hx, 0.0, z1), Vector3(0.0, 1.0, z1), c0, c1, ct)
+	_emit_tri(st, Vector3(hx, 0.0, z0), Vector3(-hx, 0.0, z0), Vector3(0.0, 1.0, z0), c1, c0, ct)
+	# Base timber beam
+	_add_box_part(st, Vector3(-hx, -0.02, z0 - 0.02), Vector3(hx, 0.10, z1 + 0.02), id_r, 10, true)
+	# Center vertical king-post & cute small glowing attic window
+	_add_box_part(st, Vector3(-0.055, 0.08, z0 - 0.015), Vector3(0.055, 0.96, z1 + 0.015), id_r, 10, false)
+	_add_box_part(st, Vector3(-0.22, 0.24, z0 - 0.025), Vector3(0.22, 0.62, z1 + 0.025), id_r, 10, true)
+	_add_box_part(st, Vector3(-0.16, 0.30, z0 - 0.032), Vector3(0.16, 0.56, z1 + 0.032), id_r, 9, false)
+	# Sloped dark oak bargeboard rafters framing the two triangle sides
+	for s_idx in 8:
+		var t0 := float(s_idx) / 8.0
+		var t1 := float(s_idx + 1) / 8.0
+		var xm := lerpf(-hx, 0.0, (t0 + t1) * 0.5)
+		var ym := lerpf(0.0, 1.0, (t0 + t1) * 0.5)
+		_add_box_part(st, Vector3(xm - 0.09, ym - 0.07, z0 - 0.04), Vector3(xm + 0.09, ym + 0.07, z1 + 0.04), id_r, 10, true)
+		_add_box_part(st, Vector3(-xm - 0.09, ym - 0.07, z0 - 0.04), Vector3(-xm + 0.09, ym + 0.07, z1 + 0.04), id_r, 10, true)
+
+func _build_house_chimney_geometry(st: SurfaceTool, id: int) -> void:
+	# Cozy brick cottage chimney stack with carved stone crown & terracotta pot
+	var id_r := float(id) / 255.0
+	var hw := 0.34
+	# Main brick shaft (extends down -1.0m so it embeds cleanly into sloped roofs at y=2 or y=3!)
+	_add_box_part(st, Vector3(-hw, -1.0, -hw), Vector3(hw, 1.38, hw), id_r, 11, false)
+	# Carved stone corbel crown
+	_add_box_part(st, Vector3(-hw - 0.07, 1.34, -hw - 0.07), Vector3(hw + 0.07, 1.48, hw + 0.07), id_r, 2, true)
+	# Terracotta chimney pot on top
+	_add_box_part(st, Vector3(-0.18, 1.48, -0.18), Vector3(0.18, 1.72, 0.18), id_r, 8, false)
+	_add_box_part(st, Vector3(-0.21, 1.66, -0.21), Vector3(0.21, 1.74, 0.21), id_r, 8, true)
+
 # --- Materials ---
 
 func _make_material() -> ShaderMaterial:
@@ -1372,6 +1780,11 @@ const PREVIEW_WATER := Color(0.14, 0.58, 0.68)
 const PREVIEW_DEEP_WATER := Color(0.06, 0.28, 0.48)
 const PREVIEW_ROCK := Color(0.45, 0.43, 0.40)
 const PREVIEW_WOOD := Color(0.52, 0.33, 0.17)
+const PREVIEW_PLASTER := Color(0.93, 0.90, 0.82)
+const PREVIEW_TIMBER := Color(0.30, 0.19, 0.11)
+const PREVIEW_ROOF_RED := Color(0.72, 0.29, 0.19)
+const PREVIEW_ROOF_SLATE := Color(0.30, 0.36, 0.46)
+const PREVIEW_GLASS := Color(0.96, 0.84, 0.48)
 
 func _biome_rim_tint(id: int) -> Color:
 	match id:
@@ -1564,6 +1977,83 @@ func _preview_color(id: int, local: Vector2) -> Color:
 			elif local.y < 0.30: return PREVIEW_GRASS.lightened(0.12)
 			elif local.y < 0.72: return PREVIEW_ROCK
 			return PREVIEW_GRASS.darkened(0.15)
+		TILE_HOUSE_FLOOR:
+			var seam := 1.0 if fposmod(local.y * 6.0, 1.0) >= 0.12 else 0.0
+			return PREVIEW_WOOD.lightened(0.12).darkened((1.0 - seam) * 0.28)
+		TILE_HOUSE_WALL:
+			if local.y < 0.30:
+				if local.x < 0.14 or local.x > 0.86 or local.y < 0.07 or local.y > 0.24:
+					return PREVIEW_TIMBER
+				return PREVIEW_PLASTER
+			return PREVIEW_WOOD.lightened(0.08)
+		TILE_HOUSE_WALL_CORNER:
+			if local.y < 0.30 or local.x < 0.30:
+				if local.x < 0.12 and local.y < 0.12:
+					return PREVIEW_TIMBER
+				if local.y < 0.07 or local.x < 0.07:
+					return PREVIEW_TIMBER
+				return PREVIEW_PLASTER
+			return PREVIEW_WOOD.lightened(0.08)
+		TILE_HOUSE_STONE_WALL:
+			if local.y < 0.30:
+				return PREVIEW_COBBLE.darkened(0.12)
+			return PREVIEW_WOOD.lightened(0.08)
+		TILE_HOUSE_WINDOW:
+			if local.y < 0.32:
+				if absf(local.x - 0.5) < 0.22 and local.y > 0.06 and local.y < 0.26:
+					if absf(local.x - 0.5) < 0.03 or absf(local.y - 0.16) < 0.03:
+						return PREVIEW_TIMBER
+					return PREVIEW_GLASS
+				if local.y < 0.06 or local.y > 0.26:
+					return PREVIEW_TIMBER
+				return PREVIEW_PLASTER
+			return PREVIEW_WOOD.lightened(0.08)
+		TILE_HOUSE_DOOR_OPEN:
+			if local.y < 0.30:
+				if absf(local.x - 0.5) < 0.22:
+					return PREVIEW_WOOD.lightened(0.22)
+				if absf(local.x - 0.5) < 0.28:
+					return PREVIEW_TIMBER
+				return PREVIEW_PLASTER
+			return PREVIEW_WOOD.lightened(0.08)
+		TILE_HOUSE_DOOR_CLOSED:
+			if local.y < 0.30:
+				if absf(local.x - 0.5) < 0.22:
+					return PREVIEW_TIMBER.lightened(0.12)
+				return PREVIEW_PLASTER
+			return PREVIEW_WOOD.lightened(0.08)
+		TILE_HOUSE_PILLAR:
+			if local.x < 0.28 and local.y < 0.28:
+				return PREVIEW_TIMBER
+			return PREVIEW_WOOD.lightened(0.10)
+		TILE_HOUSE_ROOF_SLOPE, TILE_HOUSE_ROOF_SLATE:
+			var rbase := PREVIEW_ROOF_SLATE if id == TILE_HOUSE_ROOF_SLATE else PREVIEW_ROOF_RED
+			var row_l := 1.0 if fposmod(local.y * 6.0, 1.0) >= 0.18 else 0.0
+			return (rbase * lerpf(0.80, 1.15, 1.0 - local.y)).darkened((1.0 - row_l) * 0.28)
+		TILE_HOUSE_ROOF_OUTER, TILE_HOUSE_ROOF_SLATE_OUTER:
+			var rbase := PREVIEW_ROOF_SLATE if id == TILE_HOUSE_ROOF_SLATE_OUTER else PREVIEW_ROOF_RED
+			var shade := lerpf(0.76, 1.18, clampf(1.0 - maxf(local.x, local.y), 0.0, 1.0))
+			return rbase * shade
+		TILE_HOUSE_ROOF_INNER:
+			var shade := lerpf(0.76, 1.18, clampf(1.0 - minf(local.x, local.y), 0.0, 1.0))
+			return PREVIEW_ROOF_RED * shade
+		TILE_HOUSE_ROOF_RIDGE:
+			if absf(local.y - 0.5) < 0.08:
+				return PREVIEW_TIMBER
+			var shade := lerpf(1.16, 0.78, absf(local.y - 0.5) * 2.0)
+			return PREVIEW_ROOF_RED * shade
+		TILE_HOUSE_GABLE:
+			if local.y > absf(local.x - 0.5) * 1.6 + 0.10 and local.y < 0.88:
+				if local.distance_to(Vector2(0.5, 0.58)) < 0.13:
+					return PREVIEW_GLASS
+				return PREVIEW_PLASTER
+			return PREVIEW_TIMBER
+		TILE_HOUSE_CHIMNEY:
+			if absf(local.x - 0.5) < 0.26 and absf(local.y - 0.5) < 0.26:
+				if absf(local.x - 0.5) < 0.14 and absf(local.y - 0.5) < 0.14:
+					return PREVIEW_ROOF_RED
+				return PREVIEW_BRICK
+			return PREVIEW_ROOF_RED.darkened(0.25)
 		_:
 			return PREVIEW_GRASS
 
@@ -1608,7 +2098,7 @@ func _compute_flat_cliff_mask(cell: Vector3i, top: Dictionary) -> int:
 	return mask
 
 func _surface_cells(cells: Array) -> Dictionary:
-	# Highest non-bridge terrain cell per (x, z), falling back to bridge/dock if alone in column
+	# Highest non-bridge/non-roof terrain cell per (x, z), falling back to bridge/dock/building if alone in column
 	var top: Dictionary = {}
 	for cell in cells:
 		var key := Vector2i(cell.x, cell.z)
@@ -1616,11 +2106,13 @@ func _surface_cells(cells: Array) -> Dictionary:
 			top[key] = cell
 			continue
 		var cur: Vector3i = top[key]
-		var cur_is_bd := is_bridge_or_dock(get_cell_item(cur))
-		var new_is_bd := is_bridge_or_dock(get_cell_item(cell))
-		if cur_is_bd and not new_is_bd:
+		var cur_id := get_cell_item(cur)
+		var new_id := get_cell_item(cell)
+		var cur_is_overlay := is_bridge_or_dock(cur_id) or is_building_tile(cur_id)
+		var new_is_overlay := is_bridge_or_dock(new_id) or is_building_tile(new_id)
+		if cur_is_overlay and not new_is_overlay:
 			top[key] = cell
-		elif not cur_is_bd and new_is_bd:
+		elif not cur_is_overlay and new_is_overlay:
 			continue
 		elif cell.y > cur.y:
 			top[key] = cell
@@ -1748,6 +2240,104 @@ func _add_wood_stair_rail_collision(body: StaticBody3D, origin: Vector3, rot: in
 		shape.position = origin + b * Vector3(side * rail_x, (y_bottom + y_top) * 0.5, 0.0)
 		body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
 
+func _add_building_box_col(body: StaticBody3D, origin: Vector3, b: Basis, local_min: Vector3, local_max: Vector3) -> void:
+	var sz := local_max - local_min
+	if sz.x <= 0.005 or sz.y <= 0.005 or sz.z <= 0.005:
+		return
+	var box := BoxShape3D.new()
+	box.size = sz
+	var shape := CollisionShape3D.new()
+	shape.shape = box
+	shape.basis = b
+	shape.position = origin + b * ((local_min + local_max) * 0.5)
+	body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+
+func _add_building_tile_collision(body: StaticBody3D, origin: Vector3, rot: int, id: int) -> void:
+	var hx := CELL * 0.5
+	var hz := CELL * 0.5
+	var wt := 0.28
+	var b := _basis_for_rot(rot)
+
+	# Walkable floor slab for floor, wall, window, door & pillar tiles
+	if id >= TILE_HOUSE_FLOOR and id <= TILE_HOUSE_PILLAR:
+		_add_building_box_col(body, origin, b, Vector3(-hx, -0.10, -hz), Vector3(hx, 0.02, hz))
+
+	match id:
+		TILE_HOUSE_WALL, TILE_HOUSE_STONE_WALL, TILE_HOUSE_WINDOW, TILE_HOUSE_DOOR_CLOSED:
+			_add_building_box_col(body, origin, b, Vector3(-hx, 0.0, -hz), Vector3(hx, 2.0, -hz + wt))
+		TILE_HOUSE_WALL_CORNER:
+			_add_building_box_col(body, origin, b, Vector3(-hx, 0.0, -hz), Vector3(hx, 2.0, -hz + wt))
+			_add_building_box_col(body, origin, b, Vector3(-hx, 0.0, -hz + wt), Vector3(-hx + wt, 2.0, hz))
+		TILE_HOUSE_DOOR_OPEN:
+			# Left & right wall piers + upper lintel leaving 1.0m x 1.72m walk-through opening!
+			_add_building_box_col(body, origin, b, Vector3(-hx, 0.0, -hz), Vector3(-0.50, 2.0, -hz + wt))
+			_add_building_box_col(body, origin, b, Vector3(0.50, 0.0, -hz), Vector3(hx, 2.0, -hz + wt))
+			_add_building_box_col(body, origin, b, Vector3(-0.50, 1.72, -hz), Vector3(0.50, 2.0, -hz + wt))
+		TILE_HOUSE_PILLAR:
+			_add_building_box_col(body, origin, b, Vector3(-hx + 0.03, 0.0, -hz + 0.03), Vector3(-hx + 0.33, 2.0, -hz + 0.33))
+		TILE_HOUSE_GABLE:
+			_add_building_box_col(body, origin, b, Vector3(-hx, 0.0, -hz), Vector3(hx, 1.0, -hz + wt))
+		TILE_HOUSE_CHIMNEY:
+			_add_building_box_col(body, origin, b, Vector3(-0.36, -0.35, -0.36), Vector3(0.36, 1.74, 0.36))
+		TILE_HOUSE_ROOF_SLOPE, TILE_HOUSE_ROOF_SLATE:
+			var pts := PackedVector3Array([
+				Vector3(-hx, 0.86, -hz), Vector3(hx, 0.86, -hz),
+				Vector3(-hx, 1.00, -hz), Vector3(hx, 1.00, -hz),
+				Vector3(-hx, -0.22, hz + 0.16), Vector3(hx, -0.22, hz + 0.16),
+				Vector3(-hx, -0.08, hz + 0.16), Vector3(hx, -0.08, hz + 0.16),
+			])
+			var conv := ConvexPolygonShape3D.new()
+			conv.points = pts
+			var shape := CollisionShape3D.new()
+			shape.shape = conv
+			shape.basis = b
+			shape.position = origin
+			body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+		TILE_HOUSE_ROOF_OUTER, TILE_HOUSE_ROOF_SLATE_OUTER:
+			var pts := PackedVector3Array([
+				Vector3(-hx, 0.86, -hz), Vector3(-hx, 1.00, -hz),
+				Vector3(hx + 0.16, -0.22, -hz), Vector3(hx + 0.16, -0.08, -hz),
+				Vector3(-hx, -0.22, hz + 0.16), Vector3(-hx, -0.08, hz + 0.16),
+				Vector3(hx + 0.16, -0.22, hz + 0.16), Vector3(hx + 0.16, -0.08, hz + 0.16),
+			])
+			var conv := ConvexPolygonShape3D.new()
+			conv.points = pts
+			var shape := CollisionShape3D.new()
+			shape.shape = conv
+			shape.basis = b
+			shape.position = origin
+			body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+		TILE_HOUSE_ROOF_INNER:
+			var pts := PackedVector3Array([
+				Vector3(-hx, 0.86, -hz), Vector3(-hx, 1.00, -hz),
+				Vector3(hx, 0.86, -hz), Vector3(hx, 1.00, -hz),
+				Vector3(-hx, 0.86, hz), Vector3(-hx, 1.00, hz),
+				Vector3(hx, -0.22, hz), Vector3(hx, -0.08, hz),
+			])
+			var conv := ConvexPolygonShape3D.new()
+			conv.points = pts
+			var shape := CollisionShape3D.new()
+			shape.shape = conv
+			shape.basis = b
+			shape.position = origin
+			body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+		TILE_HOUSE_ROOF_RIDGE:
+			var pts := PackedVector3Array([
+				Vector3(-hx, 0.86, 0.0), Vector3(hx, 0.86, 0.0),
+				Vector3(-hx, 1.00, 0.0), Vector3(hx, 1.00, 0.0),
+				Vector3(-hx, -0.20, -hz - 0.14), Vector3(hx, -0.20, -hz - 0.14),
+				Vector3(-hx, -0.08, -hz - 0.14), Vector3(hx, -0.08, -hz - 0.14),
+				Vector3(-hx, -0.20, hz + 0.14), Vector3(hx, -0.20, hz + 0.14),
+				Vector3(-hx, -0.08, hz + 0.14), Vector3(hx, -0.08, hz + 0.14),
+			])
+			var conv := ConvexPolygonShape3D.new()
+			conv.points = pts
+			var shape := CollisionShape3D.new()
+			shape.shape = conv
+			shape.basis = b
+			shape.position = origin
+			body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+
 
 func _rebuild_columns(cells: Array, top: Dictionary) -> void:
 	var body := _height_body()
@@ -1769,13 +2359,15 @@ func _rebuild_columns(cells: Array, top: Dictionary) -> void:
 		if id < 0 or id >= NAMES.size():
 			continue
 		var is_top_terrain: bool = (top.get(key) == cell)
-		if not is_top_terrain and not is_bridge_or_dock(id):
+		if not is_top_terrain and not is_bridge_or_dock(id) and not is_building_tile(id):
 			continue
 
 		var origin := map_to_local(cell)
 		var rot := _get_cell_rot(cell)
 
-		if id == TILE_WOOD_BRIDGE or id == TILE_STONE_BRIDGE:
+		if is_building_tile(id):
+			_add_building_tile_collision(body, origin, rot, id)
+		elif id == TILE_WOOD_BRIDGE or id == TILE_STONE_BRIDGE:
 			var arch_h := 0.20 if id == TILE_WOOD_BRIDGE else 0.24
 			# Walkable arched bridge deck hull (thin enough to allow walking/water below if elevated!)
 			var pts := PackedVector3Array([
@@ -1965,8 +2557,8 @@ func _rebuild_cliffs(top: Dictionary) -> void:
 		var xz: Vector2i = key
 		var cell: Vector3i = top[xz]
 		var id := get_cell_item(cell)
-		# Bridges & Docks never generate solid rock cliff skirts underneath!
-		if is_bridge_or_dock(id):
+		# Bridges, Docks & Building tiles never generate solid rock cliff skirts underneath!
+		if is_bridge_or_dock(id) or is_building_tile(id):
 			continue
 		var origin := map_to_local(cell)
 		var top_y := origin.y
