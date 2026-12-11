@@ -11,13 +11,14 @@ config_version=5
 [application]
 
 config/name="SplatGame"
-run/main_scene="res://main.tscn"
+run/main_scene="res://title.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 config/icon="res://icon.svg"
 
 [autoload]
 
 DialogueSystem="*res://dialogue/dialogue_system.gd"
+SceneTransition="*res://scene_transition.gd"
 
 [display]
 

@@ -140,6 +140,7 @@ const CLIFF_SHADER_PATH := "res://tiles/cliff_rock.gdshader"
 const ROCK_TEX_PATH := "res://tiles/textures/rock_cliff.jpg"
 const ROCK_NORM_PATH := "res://tiles/textures/rock_cliff_normal.png"
 const ROCK_ROUGH_PATH := "res://tiles/textures/rock_cliff_roughness.png"
+const LEAF_TEX_PATH := "res://tiles/textures/leaf_atlas.png"
 
 const CELL := 2.0
 const WATER_SURFACE_Y := -0.18
@@ -201,6 +202,7 @@ const FLAT_STOPS := [0.0, 0.02, 0.045, 0.075, 0.11, 0.15, 0.24, 0.50, 0.76, 0.85
 signal paint_floor_changed(new_floor: int)
 
 var _material: ShaderMaterial
+var _leaf_tex: Texture2D
 var _id_tex: ImageTexture
 var _last_hash := 0
 var _cliff_material: ShaderMaterial
@@ -1309,6 +1311,7 @@ func _make_material() -> ShaderMaterial:
 	mat.set_shader_parameter("tex_rock_albedo", _load_tex(ROCK_TEX_PATH))
 	mat.set_shader_parameter("tex_rock_normal", _load_tex(ROCK_NORM_PATH))
 	mat.set_shader_parameter("tex_rock_roughness", _load_tex(ROCK_ROUGH_PATH))
+	mat.set_shader_parameter("tex_leaf_atlas", _load_tex(LEAF_TEX_PATH))
 	mat.set_shader_parameter("map_origin", Vector2.ZERO)
 	mat.set_shader_parameter("cell_size", CELL)
 	mat.set_shader_parameter("elevation_step", cell_size.y)
@@ -1324,13 +1327,30 @@ func _apply_material_params() -> void:
 		_material.set_shader_parameter("blend_width", blend_width)
 		_material.set_shader_parameter("bevel_radius", bevel_radius)
 		_material.set_shader_parameter("cliff_uv_scale", cliff_uv_scale)
+		_material.set_shader_parameter("tex_leaf_atlas", _load_tex(LEAF_TEX_PATH))
 	if _cliff_material != null:
 		_cliff_material.set_shader_parameter("uv_scale", cliff_uv_scale)
 
 func _load_tex(path: String) -> Texture2D:
-	if ResourceLoader.exists(path):
-		return load(path)
-	return null
+	if not ResourceLoader.exists(path):
+		return null
+	if path == LEAF_TEX_PATH:
+		# The repo ignores .import files, so build the mip chain explicitly;
+		# the atlas is sampled on a 3D ground plane and would shimmer without it.
+		if _leaf_tex != null:
+			return _leaf_tex
+		var src := load(path) as Texture2D
+		if src == null:
+			return null
+		var img := src.get_image()
+		if img != null:
+			if not img.has_mipmaps():
+				img.generate_mipmaps()
+			_leaf_tex = ImageTexture.create_from_image(img)
+		else:
+			_leaf_tex = src
+		return _leaf_tex
+	return load(path)
 
 # --- Palette Preview Icon Generator ---
 
@@ -1669,6 +1689,66 @@ func _height_body() -> StaticBody3D:
 		add_child(body, false, Node.INTERNAL_MODE_BACK)
 	return body
 
+func _add_bridge_rail_collision(body: StaticBody3D, origin: Vector3, rot: int, id: int) -> void:
+	# The walkable deck hull alone leaves the handrails/parapets visual-only, so
+	# players could walk straight through them. Add sloped barrier slabs that
+	# follow the arched deck on both sides of every bridge.
+	var hz := CELL * 0.5
+	var wood := id == TILE_WOOD_BRIDGE
+	var deck_hw := hz * (0.80 if wood else 0.86)
+	var rail_x := deck_hw - 0.08
+	var rail_half_t := 0.06 if wood else 0.10
+	var rail_height := 0.55 if wood else 0.48
+	var base_b := _basis_for_rot(rot)
+	var segs := 6
+	for side in [-1.0, 1.0]:
+		for seg in segs:
+			var v0 := float(seg) / float(segs)
+			var v1 := float(seg + 1) / float(segs)
+			var y0 := _mesh_height_uv(id, 0.5, v0) + 0.02
+			var y1 := _mesh_height_uv(id, 0.5, v1) + 0.02
+			var z0 := (v0 - 0.5) * CELL
+			var z1 := (v1 - 0.5) * CELL
+			var dy := y1 - y0
+			var dz := z1 - z0
+			var box := BoxShape3D.new()
+			box.size = Vector3(
+				rail_half_t * 2.0,
+				rail_height + 0.06,
+				sqrt(dy * dy + dz * dz) + 0.012
+			)
+			var shape := CollisionShape3D.new()
+			shape.shape = box
+			# Slope the slab along the deck arch, then apply the cell rotation.
+			shape.basis = base_b * Basis(Vector3.RIGHT, -atan2(dy, dz))
+			shape.position = origin + base_b * Vector3(
+				side * rail_x,
+				(y0 + y1) * 0.5 + rail_height * 0.5 - 0.03,
+				(z0 + z1) * 0.5
+			)
+			body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+
+func _add_wood_stair_rail_collision(body: StaticBody3D, origin: Vector3, rot: int) -> void:
+	# The generated timber handrails are visual-only. Add sloped rail slabs that
+	# follow the handrail line so players cannot step sideways through them.
+	var hx := CELL * 0.5
+	var rail_x := hx - 0.11
+	var y_bottom := 0.62
+	var y_top := 1.46
+	var dz := CELL - 0.008
+	var dy := y_bottom - y_top
+	var rail_len := sqrt(dy * dy + dz * dz)
+	var b := _basis_for_rot(rot)
+	for side in [-1.0, 1.0]:
+		var box := BoxShape3D.new()
+		box.size = Vector3(0.10, 0.35, rail_len + 0.02)
+		var shape := CollisionShape3D.new()
+		shape.shape = box
+		shape.basis = b * Basis(Vector3.RIGHT, -atan2(dy, dz))
+		shape.position = origin + b * Vector3(side * rail_x, (y_bottom + y_top) * 0.5, 0.0)
+		body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+
+
 func _rebuild_columns(cells: Array, top: Dictionary) -> void:
 	var body := _height_body()
 	for child in body.get_children():
@@ -1717,6 +1797,7 @@ func _rebuild_columns(cells: Array, top: Dictionary) -> void:
 			shape.position = origin
 			shape.basis = _basis_for_rot(rot)
 			body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+			_add_bridge_rail_collision(body, origin, rot, id)
 		elif id == TILE_WOOD_DOCK:
 			var box := BoxShape3D.new()
 			box.size = Vector3(CELL, 0.24, CELL)
@@ -1785,6 +1866,8 @@ func _rebuild_columns(cells: Array, top: Dictionary) -> void:
 			shape.position = origin
 			shape.basis = _basis_for_rot(rot)
 			body.add_child(shape, false, Node.INTERNAL_MODE_BACK)
+			if id == TILE_WOOD_STAIRS:
+				_add_wood_stair_rail_collision(body, origin, rot)
 		else:
 			var surface_offset := 0.0
 			if id == TERRAIN_SHALLOW_WATER or id == TERRAIN_LILY_POND:

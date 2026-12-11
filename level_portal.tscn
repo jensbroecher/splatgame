@@ -1,0 +1,45 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://level_portal.gd" id="1_portal"]
+[ext_resource type="Shader" path="res://portal_surface.gdshader" id="2_shader"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_trigger"]
+size = Vector3(3.0, 3.0, 1.7)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_portal"]
+shader = ExtResource("2_shader")
+
+[sub_resource type="QuadMesh" id="QuadMesh_portal"]
+size = Vector2(2.6, 2.4)
+
+[node name="LevelPortal" type="Area3D"]
+collision_layer = 0
+collision_mask = 1
+monitorable = false
+script = ExtResource("1_portal")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+shape = SubResource("BoxShape3D_trigger")
+
+[node name="PortalSurface" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+mesh = SubResource("QuadMesh_portal")
+material_override = SubResource("ShaderMaterial_portal")
+
+[node name="Light" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.7, 0.5)
+light_color = Color(0.2, 0.9, 0.75, 1)
+light_energy = 0.8
+omni_range = 4.5
+
+[node name="Title" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.9, 0)
+billboard = 1
+no_depth_test = true
+text = "Passage"
+font_size = 64
+outline_size = 12
+pixel_size = 0.0045
+modulate = Color(1, 0.95, 0.78, 1)
+outline_modulate = Color(0.05, 0.08, 0.07, 0.85)

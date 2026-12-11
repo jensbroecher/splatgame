@@ -13,6 +13,7 @@ uniform sampler2D terrain_ids : filter_nearest, repeat_disable;
 uniform sampler2D tex_grass : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_forest : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_cobble : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_leaf_atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D tex_rock_albedo : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_rock_normal : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_rock_roughness : filter_linear_mipmap, repeat_enable;
@@ -183,28 +184,190 @@ SurfSample mat_grass(vec2 uv, vec2 wpos, vec3 base_n) {
 	return make_surf(col, 0.88, 0.15, 0.0, base_n);
 }
 
+// --- Meadow wildflowers ---
+// A single shaded petal rosette (q is in flower-radius units). Real flowers
+// read as scalloped petal silhouettes with a raised heart and stamen speckles,
+// not as flat coloured dots.
+void meadow_bloom(vec2 q, float petals, float seed, float aa, vec3 petal_a, vec3 petal_b,
+		vec3 heart_col, float heart_radius, out vec3 out_col, out float out_cover,
+		out float out_heart) {
+	float ang = seed * 6.2831853;
+	vec3 acc = vec3(0.0);
+	float wsum = 0.0;
+	for (int k = 0; k < 8; k++) {
+		if (float(k) > petals - 0.5) break;
+		float ca = cos(ang);
+		float sa = sin(ang);
+		vec2 axis = vec2(ca, sa);
+		vec2 side = vec2(-sa, ca);
+		float u = dot(q, axis);
+		float v = dot(q, side);
+		// Rounded teardrop petal, rooted at the flower heart and widest early.
+		float pu = (u - 0.47) / 0.52;
+		float pv = v / 0.275;
+		float e = pu * pu + pv * pv;
+		float m = 1.0 - smoothstep(0.86 - aa, 1.0 + aa, e);
+		if (m > 0.001) {
+			float pv_h = hash21(vec2(float(k) * 13.7 + seed * 71.0, seed * 39.0));
+			vec3 pc = mix(petal_a, petal_b, pv_h * 0.55);
+			// Tips catch light, petal bases sit in the flower's own shadow.
+			pc *= mix(0.70, 1.12, smoothstep(-0.25, 0.92, u + pv_h * 0.12));
+			// Soft directional key light from the upper left.
+			pc *= 0.94 + 0.11 * dot(axis, vec2(-0.62, -0.78));
+			// Faint crease down each petal spine.
+			pc *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.09, abs(v))) * smoothstep(0.15, 0.60, u);
+			// Translucent, slightly lighter petal rim.
+			pc = mix(pc, pc * 1.14 + vec3(0.025), smoothstep(0.62, 0.98, e) * 0.35);
+			acc += pc * m;
+			wsum += m;
+		}
+		ang += 6.2831853 / petals;
+	}
+	out_col = acc / max(wsum, 0.001);
+	out_cover = clamp(wsum, 0.0, 1.0);
+
+	// Raised flower heart with tiny dark stamens in a ring.
+	float r = length(q);
+	float heart = 1.0 - smoothstep(heart_radius, heart_radius + aa * 1.6, r);
+	float ring = smoothstep(heart_radius * 0.28, heart_radius * 0.55, r)
+		* (1.0 - smoothstep(heart_radius * 0.85, heart_radius * 1.02, r));
+	float stamen = step(0.52, hash21(floor(q * 48.0) + seed * 17.0)) * ring;
+	vec3 hc = mix(heart_col, heart_col * 0.32, stamen * 0.9);
+	hc *= mix(0.78, 1.10, smoothstep(0.0, heart_radius, r));
+	out_col = mix(out_col, hc, heart);
+	out_heart = heart;
+	out_cover = max(out_cover, heart);
+}
+
+// Soft lanceolate leaf blade radiating from the flower base.
+float meadow_blade(vec2 q, float ang, float len, float half_w) {
+	float ca = cos(ang);
+	float sa = sin(ang);
+	vec2 axis = vec2(ca, sa);
+	vec2 side = vec2(-sa, ca);
+	float u = dot(q, axis);
+	float v = dot(q, side);
+	if (u < 0.0 || u > len) return 0.0;
+	float t = clamp(u / len, 0.0, 1.0);
+	float w = half_w * pow(sin(t * PI), 0.72) * (1.0 - 0.28 * t);
+	return 1.0 - smoothstep(0.55, 1.0, abs(v) / max(w, 1e-4));
+}
+
 SurfSample mat_meadow(vec2 uv, vec2 wpos, vec3 base_n) {
 	SurfSample g = mat_grass(uv, wpos, base_n);
-	float patch_mask = smoothstep(0.40, 0.68, fbm2(wpos * 0.65 + vec2(5.2, 8.7)));
-	vec2 cell_p = wpos * 5.5;
+
+	// Two scales of patchiness: broad drifts plus small grassy clearings.
+	float patch_mask = smoothstep(0.32, 0.62, fbm2(wpos * 0.58 + vec2(5.2, 8.7)));
+	float drift = smoothstep(0.32, 0.68, fbm2(wpos * 1.65 + vec2(19.0, 6.0)));
+	patch_mask *= mix(0.42, 1.0, drift);
+
+	vec3 base_col = mix(g.albedo, g.albedo * vec3(0.80, 1.08, 0.74), patch_mask * 0.55);
+	g.albedo = base_col;
+	g.roughness = mix(g.roughness, 0.84, patch_mask * 0.4);
+
+	// Wildflowers on a jittered 40 cm grid. Big blooms are needed to read as
+	// flowers (not coloured dots) from the isometric game camera. Every bloom
+	// still fits inside its own cell, so petals never clip at cell borders.
+	vec2 cell_p = wpos * 2.5;
 	vec2 cid = floor(cell_p);
 	vec2 cf = fract(cell_p) - 0.5;
 	float h = hash21(cid);
-	vec2 offset = (vec2(hash21(cid + 1.3), hash21(cid + 7.1)) - 0.5) * 0.48;
-	float d = length(cf - offset);
-	float flower = (1.0 - smoothstep(0.10, 0.24, d)) * step(0.44, h) * patch_mask;
+	vec2 offset = (vec2(hash21(cid + 1.3), hash21(cid + 7.1)) - 0.5) * 0.16;
 
-	vec3 fcol = vec3(1.0, 0.85, 0.18);
-	if (h > 0.84) {
-		fcol = vec3(0.96, 0.96, 0.98);
-		if (d < 0.08) fcol = vec3(0.98, 0.75, 0.15);
-	} else if (h > 0.72) {
-		fcol = vec3(0.48, 0.62, 0.98);
-	} else if (h > 0.60) {
-		fcol = vec3(0.88, 0.46, 0.88);
+	// Flower density must be constant across a whole cell. If it varied per
+	// fragment, the bloom would be sliced along the patch contour and leave
+	// disconnected petal slivers floating in the grass.
+	vec2 cell_world = (cid + 0.5 + offset) * 0.4;
+	float cell_patch = smoothstep(0.32, 0.62, fbm2(cell_world * 0.58 + vec2(5.2, 8.7)));
+	float cell_drift = smoothstep(0.32, 0.68, fbm2(cell_world * 1.65 + vec2(19.0, 6.0)));
+	cell_patch *= mix(0.42, 1.0, cell_drift);
+	if (h > cell_patch * 0.92) return g;
+
+	vec2 q = cf - offset;
+
+	// Species selection, independent of flower density.
+	float species = hash21(cid + 4.7);
+	float size_var = hash21(cid + 3.3);
+	float seed = hash21(cid + 8.9);
+	float rad = mix(0.32, 0.40, size_var);
+	vec3 petal_a = vec3(0.98, 0.78, 0.06);
+	vec3 petal_b = vec3(1.00, 0.93, 0.30);
+	vec3 heart_col = vec3(0.99, 0.63, 0.04);
+	float petals = 5.0;
+	float heart_radius = 0.17;
+
+	if (species > 0.80) {
+		// Poppy: broad scarlet petals around a dark heart
+		petal_a = vec3(0.78, 0.09, 0.06);
+		petal_b = vec3(0.98, 0.36, 0.12);
+		heart_col = vec3(0.12, 0.08, 0.07);
+		petals = 4.0;
+		heart_radius = 0.14;
+		rad = mix(0.35, 0.42, size_var);
+	} else if (species > 0.62) {
+		// Daisy: many narrow white petals, golden heart
+		petal_a = vec3(0.94, 0.93, 0.89);
+		petal_b = vec3(1.00, 0.99, 0.96);
+		heart_col = vec3(0.99, 0.74, 0.08);
+		petals = 8.0;
+		heart_radius = 0.15;
+		rad = mix(0.35, 0.42, size_var);
+	} else if (species > 0.44) {
+		// Cornflower: blue-violet fringed petals
+		petal_a = vec3(0.26, 0.36, 0.86);
+		petal_b = vec3(0.52, 0.60, 0.99);
+		heart_col = vec3(0.22, 0.16, 0.50);
+		petals = 6.0;
+		heart_radius = 0.13;
+	} else if (species > 0.26) {
+		// Cosmos: pink-magenta petals, yellow heart
+		petal_a = vec3(0.84, 0.30, 0.60);
+		petal_b = vec3(0.99, 0.62, 0.82);
+		heart_col = vec3(0.99, 0.78, 0.14);
+		petals = 7.0;
+		heart_radius = 0.14;
 	}
-	vec3 base_col = mix(g.albedo, g.albedo * vec3(0.82, 1.06, 0.78), patch_mask * 0.5);
-	g.albedo = mix(base_col, fcol, flower * 0.9);
+
+	// Soft contact shadow under the bloom.
+	vec2 sh_q = (q - vec2(0.055, 0.065)) / (rad * 1.15);
+	float shadow = 1.0 - smoothstep(0.35, 1.0, length(sh_q));
+	vec3 col = base_col * mix(1.0, 0.70, shadow * 0.55);
+
+	// Leaves/grass blades radiating from under the flower.
+	vec2 fq = q / rad;
+	float blade_cov = 0.0;
+	vec3 blade_col = vec3(0.16, 0.36, 0.11);
+	for (int b = 0; b < 3; b++) {
+		float ba = seed * 6.2831853 + float(b) * 2.0944 + (hash21(cid + float(b) * 1.9) - 0.5) * 1.1;
+		float bl = mix(0.66, 0.94, hash21(cid + float(b) * 3.1));
+		float bm = meadow_blade(fq, ba, bl, 0.085);
+		if (bm > blade_cov) {
+			blade_cov = bm;
+			blade_col = mix(vec3(0.13, 0.31, 0.09), vec3(0.32, 0.58, 0.18),
+				hash21(cid + float(b) * 7.3));
+		}
+	}
+	// Subtle vein/shade gradient along the blades.
+	blade_col *= mix(0.82, 1.12, (fq.x + fq.y) * 0.5 + 0.5);
+	col = mix(col, blade_col, blade_cov * 0.88);
+
+	// The flower head itself. Anti-aliasing must come from continuous world-space
+	// derivatives: fwidth(fract(cell_p)) blows up at every cell wrap and would
+	// smear a thin petal-coloured outline along the flower-grid borders.
+	float texel_world = max(fwidth(wpos.x), fwidth(wpos.y));
+	float aa = clamp(texel_world / max(rad * 0.2, 1e-4), 0.018, 0.24);
+	vec3 bloom_col;
+	float cover;
+	float heart;
+	meadow_bloom(fq, petals, seed, aa, petal_a, petal_b, heart_col, heart_radius,
+		bloom_col, cover, heart);
+	col = mix(col, bloom_col, cover);
+
+	g.albedo = col;
+	g.roughness = mix(g.roughness, mix(0.54, 0.82, heart), cover * 0.9);
+	g.specular = mix(g.specular, 0.34, cover * 0.7);
+	// Petals fan up and outward from the heart so the bloom catches light.
+	g.world_norm = normalize(g.world_norm + vec3(fq.x, 0.0, fq.y) * 0.22 * cover);
 	return g;
 }
 
@@ -357,28 +520,76 @@ SurfSample mat_farmland(vec2 uv, vec2 wpos, vec3 base_n) {
 	return make_surf(col, mix(0.76, 0.92, ridge), 0.18, 0.0, wn);
 }
 
-SurfSample mat_autumn(vec2 uv, vec2 wpos, vec3 base_n) {
-	// Fallen autumn maple & oak leaf carpet
-	vec3 floor_col = texture(tex_forest, uv).rgb * vec3(0.95, 0.72, 0.46);
-	float patch_n = fbm2(wpos * 0.55 + vec2(7.3, 1.9));
-	vec3 amber = vec3(0.86, 0.46, 0.14);
-	vec3 crimson = vec3(0.74, 0.22, 0.14);
-	vec3 gold = vec3(0.92, 0.72, 0.20);
-	vec3 tint = mix(amber, crimson, smoothstep(0.35, 0.70, fbm2(wpos * 1.1 + vec2(2.0, 9.0))));
-	tint = mix(tint, gold, smoothstep(0.55, 0.82, patch_n) * 0.65);
+vec2 autumn_rot(vec2 p, float a) {
+	float c = cos(a);
+	float s = sin(a);
+	return vec2(c * p.x + s * p.y, -s * p.x + c * p.y);
+}
 
-	// Scatter individual crisp leaf flecks
-	vec2 lp = wpos * 5.0;
+vec3 autumn_leaf_sample(vec2 p, float kind, out float alpha) {
+	float kf = floor(kind * 4.0);
+	vec2 kcell = vec2(mod(kf, 2.0), floor(kf * 0.5));
+	vec2 luv = clamp(vec2(p.y * 0.43 + 0.5, 0.5 - p.x * 0.43), 0.02, 0.98);
+	vec2 auv = (kcell + luv) * 0.5;
+	vec4 lt = texture(tex_leaf_atlas, auv, -0.75);
+	alpha = lt.a;
+	return clamp(lt.rgb / max(lt.a, 0.08), 0.0, 1.0);
+}
+
+vec3 autumn_leaf_tint(vec2 lid, float salt) {
+	float h = hash21(lid + salt + 13.1);
+	vec3 c = mix(vec3(0.26, 0.11, 0.035), vec3(0.55, 0.20, 0.045), h);
+	c = mix(c, vec3(0.40, 0.07, 0.04), step(0.52, hash21(lid + salt + 17.3)) * 0.85);
+	c = mix(c, vec3(0.62, 0.38, 0.07), step(0.82, hash21(lid + salt + 19.7)) * 0.62);
+	c *= 0.82 + 0.36 * hash21(lid + salt + 23.9);
+	return c * 1.10;
+}
+
+SurfSample mat_autumn(vec2 uv, vec2 wpos, vec3 base_n) {
+	// Fallen autumn leaf carpet
+	vec3 floor_col = texture(tex_forest, uv).rgb * vec3(0.28, 0.18, 0.10);
+	float patch_n = fbm2(wpos * 0.55 + vec2(7.3, 1.9));
+	vec3 tint = mix(vec3(0.45, 0.22, 0.06), vec3(0.35, 0.10, 0.05),
+		smoothstep(0.35, 0.70, fbm2(wpos * 1.1 + vec2(2.0, 9.0))));
+	tint = mix(tint, vec3(0.55, 0.36, 0.08), smoothstep(0.55, 0.82, patch_n) * 0.45);
+
+	// Two overlapping leaf layers per ~32 cm cell.
+	vec2 lp = wpos * 3.1;
 	vec2 lid = floor(lp);
 	vec2 lf = fract(lp) - 0.5;
-	float lh = hash21(lid);
-	vec2 loff = (vec2(hash21(lid + 3.1), hash21(lid + 9.7)) - 0.5) * 0.45;
-	float leaf = (1.0 - smoothstep(0.14, 0.30, length(lf - loff))) * step(0.30, lh);
-	vec3 lcol = (lh > 0.76) ? gold : ((lh > 0.52) ? amber : crimson);
 
-	vec3 col = mix(floor_col, tint * 0.88, 0.55);
-	col = mix(col, lcol, leaf * 0.68);
-	return make_surf(col, 0.84, 0.18, 0.0, base_n);
+	float present2 = step(0.12, hash21(lid + 31.7));
+	vec2 off2 = (vec2(hash21(lid + 33.1), hash21(lid + 39.7)) - 0.5) * 0.10;
+	float size2 = mix(0.060, 0.085, hash21(lid + 35.5));
+	float sc2 = max(size2 * 3.1, 1e-4);
+	vec2 p2 = autumn_rot((lf - off2) / sc2, hash21(lid + 34.1) * 6.2831853);
+	float a2;
+	vec3 t2 = autumn_leaf_sample(p2, hash21(lid + 32.3), a2);
+	vec3 c2 = autumn_leaf_tint(lid, 31.0);
+	c2 *= mix(0.74, 1.10, smoothstep(-1.0, 1.0, p2.x));
+
+	float present1 = step(0.06, hash21(lid + 0.7));
+	vec2 off1 = (vec2(hash21(lid + 3.1), hash21(lid + 9.7)) - 0.5) * 0.08;
+	float size1 = mix(0.100, 0.130, hash21(lid + 5.5));
+	float sc1 = max(size1 * 3.1, 1e-4);
+	vec2 p1 = autumn_rot((lf - off1) / sc1, hash21(lid + 4.1) * 6.2831853);
+	float a1;
+	vec3 t1 = autumn_leaf_sample(p1, hash21(lid + 2.3), a1);
+	vec3 c1 = autumn_leaf_tint(lid, 0.0);
+	c1 *= mix(0.74, 1.10, smoothstep(-1.0, 1.0, p1.x));
+
+	vec3 col = mix(floor_col, tint * 0.55, 0.45);
+	col *= 0.78 + 0.38 * fbm2(wpos * 3.6 + vec2(4.1, 8.7));
+	col = mix(col, c2 * t2, a2 * present2 * 0.94);
+	float sh_a;
+	autumn_leaf_sample(p1 + vec2(0.10, 0.14), hash21(lid + 2.3), sh_a);
+	col = mix(col, col * 0.42, sh_a * present1 * 0.34);
+	col = mix(col, c1 * t1, a1 * present1 * 0.97);
+	SurfSample s = make_surf(col, 0.84, 0.18, 0.0, base_n);
+	float cover = max(a1 * present1, a2 * present2);
+	s.roughness = mix(s.roughness, 0.68, cover);
+	s.specular = mix(s.specular, 0.26, cover);
+	return s;
 }
 
 SurfSample mat_red_clay(vec2 uv, vec2 wpos, vec3 base_n) {
