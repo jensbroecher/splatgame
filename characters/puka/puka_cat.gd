@@ -66,6 +66,7 @@ var bone_pos: Dictionary = {}
 var legs: Array = []
 var eyes: Array[Node3D] = []
 var mouth: Node3D
+var skin_mat: ShaderMaterial
 var chest_i: int
 var rear_i: int
 
@@ -118,6 +119,10 @@ func groom() -> void:
 func land(strength: float = 1.0) -> void:
 	vl[BY] -= 1.5 * strength
 	vl[PITCH] -= 1.2 * strength
+func set_coat_colors(coat: Color, marking: Color) -> void:
+	if skin_mat:
+		skin_mat.set_shader_parameter("coat_color", coat)
+		skin_mat.set_shader_parameter("marking_color", marking)
 func is_busy() -> bool:
 	return timers.stretch >= 0.0 or timers.groom >= 0.0
 
@@ -223,6 +228,7 @@ func _build_skin() -> void:
 		skin.add_named_bind(skel.get_bone_name(i), skel.get_bone_global_pose(i).affine_inverse())
 	var mat := ShaderMaterial.new()
 	mat.shader = load(SHADER_PATH)
+	skin_mat = mat
 	var mi := MeshInstance3D.new()
 	mi.name = "Body"
 	mi.mesh = load(MESH_PATH)
