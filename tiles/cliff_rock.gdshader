@@ -18,6 +18,8 @@ varying vec3 v_world_normal;
 varying float v_top_dist;
 varying float v_bot_dist;
 varying vec3 v_top_tint;
+varying float v_bank;
+varying float v_bank_grass;
 
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -26,6 +28,8 @@ void vertex() {
 	v_bot_dist = UV2.y;
 	// Optional per-vertex top rim color (defaults to mossy grass green when alpha == 0)
 	v_top_tint = (COLOR.a > 0.05) ? COLOR.rgb : vec3(0.36, 0.56, 0.28);
+	v_bank = (COLOR.a > 0.05 && COLOR.a < 0.9) ? 1.0 : 0.0;
+	v_bank_grass = (COLOR.a > 0.05 && COLOR.a < 0.38) ? 1.0 : 0.0;
 }
 
 void fragment() {
@@ -82,9 +86,16 @@ void fragment() {
 	final_albedo = mix(final_albedo, base_moss_col, clamp(base_moss * (1.0 - top_factor), 0.0, 0.45));
 	final_albedo *= mix(0.72, 1.0, base_ao);
 
+	// Thin shore-bank walls: smooth ground-matched tint (no rock texture, moss, or rocky specular)
+	float bank_damp = mix(0.78, 0.98, smoothstep(0.0, 0.16, v_bot_dist));
+	vec3 bank_grass_alb = texture(tex_grass, v_world_pos.xz * 0.0833333).rgb;
+	vec3 bank_alb = mix(v_top_tint, bank_grass_alb, v_bank_grass) * bank_damp;
+	final_albedo = mix(final_albedo, bank_alb, v_bank);
+	vec3 bank_norm = normalize(mix(v_world_normal, vec3(0.0, 1.0, 0.0), 0.85));
+	vec3 final_norm = normalize(mix(world_rock_norm, bank_norm, v_bank));
 	ALBEDO = final_albedo;
-	NORMAL = (VIEW_MATRIX * vec4(world_rock_norm, 0.0)).xyz;
-	ROUGHNESS = mix(clamp(rock_rough, 0.42, 0.96), 0.84, top_factor);
-	SPECULAR = 0.25;
+	NORMAL = (VIEW_MATRIX * vec4(final_norm, 0.0)).xyz;
+	ROUGHNESS = mix(mix(clamp(rock_rough, 0.42, 0.96), 0.84, top_factor), 0.90, v_bank);
+	SPECULAR = mix(0.25, 0.08, v_bank);
 	METALLIC = 0.0;
 }
